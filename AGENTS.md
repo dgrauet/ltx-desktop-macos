@@ -1,187 +1,229 @@
-# Agent Team — LTX Desktop macOS
+# AGENTS.md — LTX Desktop macOS (Apple Silicon + MLX Local Inference)
 
-## How It Works
+## Project Vision
 
-One terminal. One lead agent. Sub-agents are spawned via `Task()` and run in the background. The lead coordinates, delegates, and integrates.
-
-```bash
-export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
-claude
-```
-
-Then give the lead its instruction.
+Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local inference on Apple Silicon via MLX** instead of NVIDIA/CUDA or cloud API. No existing app combines AI video generation + editing locally on Apple Silicon.
 
 ---
 
-## Agent Definitions
+## Technical Context
 
-### 🎯 Lead (this agent)
+### LTX-2.3 — The Model
+- **Architecture**: Diffusion Transformer (DiT) 19B params, synchronized audio+video in single pass
+- **Model capabilities**: T2V, I2V, V2V, A2V, keyframe interpolation, retake, extend (app implements T2V + I2V + retake + extend so far)
+- **Tested resolutions**: up to 1280×704 on 32GB. 1920×1080 selectable in UI but untested on 32GB (likely OOMs)
+- **FPS**: 24 (distilled model)
+- **Audio**: built-in vocoder, synchronized generation (output noisy — quality issue)
+- **Variants**: dev (CFG, 30 steps) and distilled (8+3 steps) — both supported by ltx-pipelines-mlx ≥0.14 (app pinned to 0.15.11). MLX repos ship both transformers: `dgrauet/ltx-2.3-mlx` (bf16 ~42GB), `-q8` (~21GB), `-q4` (~12GB).
+- **Text encoder**: Gemma 3 12B (for video generation AND prompt enhancement via ltx-core-mlx)
+- **VAE**: rebuilt for 2.3, better texture preservation
+- **HuggingFace**: `Lightricks/LTX-2.3`, pre-converted MLX: `dgrauet/ltx-2.3-mlx-q8`
 
-**Role**: Project coordination, architecture decisions, cross-agent integration
-**Reads**: root `CLAUDE.md`, `AGENTS.md`
+### LTX-2.5 (supported since 2026-09-24, ltx-2-mlx ≥0.15)
+- 22B DiT, joint audio+video; **Gemma 4 12B text encoder embedded in the pack** (`gemma_model_id` ignored). Pack family auto-detected (`embedded_config.json` → `transformer.ff_bias: false`) — `engine/model_family.py` mirrors the lib's `is_ltx25_pack` without importing MLX.
+- New: native multishot (write shots in order in one prompt), **auto-duration** DurationHead (`num_frames=AutoDuration`, 1–20 s), **generated keyframe slots** (`generated_keyframes`, fast motion), **diffusion video decoder** (`pipe.video_decoder="diffusion"`, experimental, ~22 GB at 1152×768×25), **DFR** (`pipeline_type="dfr"`, lib `DFRPipeline`, experimental "max detail": distilled flow + gated detailing IC-LoRA `Lightricks/LTX-2.5-22b-IC-LoRA-Pixel-Spatial-Upscaler`, optional full-res spatial pass and 0–2 temporal ×2 rounds → output fps × 2ⁿ; no CFG/negative/TeaCache/keyframe slots; Shots incompatible with rounds).
+- **Not on 2.5**: IC-LoRA, TeaCache, LoRA training (trainer 2.3-only), and any library LoRA (all target 2.3). The API returns 400; the UI hides them. Prompt enhancement still works (the app uses a standalone Gemma 3).
+- q8 transformer ≈ 19 GB → **low-RAM streaming forced on Macs < 64 GB** (`_apply_family_rules`). Verified 32 GB: q4 distilled 768×512×25 in ~2 min.
+- HF repos `dgrauet/ltx-2.5-mlx-q8` (~75 GB) / `-q4` (~47 GB) are **gated** (token + licence). Existing packs can be registered as **local models** (`POST /api/v1/models/local`, stored in `~/.ltx-desktop/local_models.json`; never deleted from disk).
 
-Responsibilities:
-- Break down work into agent-specific tasks
-- Resolve cross-agent conflicts (especially the API contract between backend and frontend)
-- Review and integrate work from all agents
-- Follow the sprint plan below
-- Run final integration checks
-
-Does NOT write application code directly — delegates everything.
-
----
-
-### ⚙️ backend-engine
-
-**Role**: MLX inference pipelines, model management, memory management, performance
-**Workspace**: `backend/engine/` and `backend/audio/`
-**Reads**: `backend/CLAUDE.md`
-
-Spawn pattern:
-```
-Task(agent="backend-engine", prompt="Implement memory_manager.py with aggressive_cleanup(), get_memory_stats(), and periodic_reload(). See backend/CLAUDE.md for the exact cleanup pattern.")
-```
-
-Responsibilities:
-- All MLX inference code (T2V, I2V, retake, extend, upscaler) via ltx-pipelines-mlx
-- `memory_manager.py` — aggressive_cleanup(), periodic model reload, streaming VAE decode
-- `model_manager.py` — lazy loading, unloading, HuggingFace download
-- `lora_manager.py` — LoRA loading and application
-- Audio pipelines (vocoder, BWE)
-
-Key constraints:
-- Every pipeline function MUST call `aggressive_cleanup()` between stages
-- Streaming VAE decode to ffmpeg pipe — never all frames in memory
-- Periodic model reload every 5 generations
-- Library handles Gemma/transformer staging via `low_memory=True`
+### MLX on Apple Silicon
+- Unified CPU/GPU memory — no data copying
+- Key packages: `mlx`, `ltx-core-mlx`, `ltx-pipelines-mlx`, `ltx-trainer-mlx` (all pinned to tag `v0.15.11` of the [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) monorepo); `mlx>=0.32.2`
+- Weight conversion: PyTorch → MLX via [mlx-forge](https://github.com/dgrauet/mlx-forge) (`mlx-forge convert ltx-2.3`)
+- Quantization: int4, int8 support
 
 ---
 
-### 🌐 backend-api
+## Application Architecture
 
-**Role**: FastAPI server, endpoints, WebSocket, queue, export
-**Workspace**: `backend/main.py`, `backend/api/`, `backend/export/`, `backend/utils/`
-**Reads**: `backend/CLAUDE.md`
-
-Spawn pattern:
 ```
-Task(agent="backend-api", prompt="Create main.py with FastAPI. Implement /api/v1/system/health, /system/info, /system/memory endpoints. See backend/CLAUDE.md.")
+SwiftUI → HTTP/WS :8000 → FastAPI → MLX Engine (ltx-2-mlx, audio vocoder included) + ffmpeg → Apple Silicon Metal
+Single subprocess: ltx-pipelines-mlx handles text encoder staging via low_memory=True
 ```
 
-Responsibilities:
-- `main.py` — FastAPI app, startup/shutdown events (warm-up, cleanup)
-- All route handlers: generation, queue, models, audio, export, system
-- WebSocket for real-time progress + intermediate frame streaming
-- Generation queue with priority, cancellation
-- Export: ffmpeg encoding, FCPXML, Premiere XML
-- Config management
+FastAPI in separate process for: crash isolation (OOM kills backend, not UI), GIL avoidance, WebSocket progress streaming, independent restart. See `engine/mlx_runner.py`.
 
-Key constraints:
-- All generation endpoints async, delegate to engine pipelines
-- WebSocket streams: progress %, step count, memory stats, preview frames
-- Health endpoint reports: model loaded, memory stats, generation count
+### Prompt Enhancement — Gemma 3 12B
+- Uses `ltx-core-mlx` text encoder's `enhance_t2v()` / `enhance_i2v()` methods
+- Runs in subprocess for memory isolation
+- No separate model needed — reuses the text encoder (Gemma 3 12B)
 
-API contract (shared with frontend agent):
+---
+
+## Features
+
+The phase-by-phase feature list and its status are in
+[`docs/features.md`](docs/features.md). Update it when a feature ships or changes tier.
+
+## Backend API Endpoints
+
+### Working (real inference / real logic)
 ```
-POST /api/v1/generate/text-to-video    → { job_id }
-POST /api/v1/generate/image-to-video   → { job_id }
-POST /api/v1/generate/retake           → { job_id }
-POST /api/v1/generate/extend           → { job_id }
-GET  /api/v1/queue                     → [{ job_id, status, progress }]
-POST /api/v1/queue/{id}/cancel         → { success }
-WS   /ws/progress/{job_id}            → stream { step, total_steps, pct, memory, preview_frame? }
-GET  /api/v1/models                    → [{ id, name, size, loaded }]
-POST /api/v1/models/download           → { download_id }
-GET  /api/v1/loras                     → [{ id, name, type, compatible }]
-POST /api/v1/loras/load                → { success }
-POST /api/v1/export/video              → { output_path }
-POST /api/v1/export/fcpxml             → { output_path }
-GET  /api/v1/system/info               → { chip, ram_total, ram_available, macos_version }
-GET  /api/v1/system/health             → { status, model_loaded, generation_count }
-GET  /api/v1/system/memory             → { active_gb, cache_gb, peak_gb, available_gb }
-POST /api/v1/prompt/enhance            → { original, enhanced }
+POST /api/v1/generate/text-to-video     POST /api/v1/generate/image-to-video
+WS   /ws/progress/{job_id}
+GET  /api/v1/queue                       GET  /api/v1/queue/{job_id}
+POST /api/v1/queue/{job_id}/cancel       POST /api/v1/queue/{job_id}/priority
+GET  /api/v1/models                      POST /api/v1/models/download
+POST /api/v1/models/select               GET  /api/v1/models/download/{download_id}/status
+DELETE /api/v1/models/{model_id}         POST /api/v1/prompt/enhance
+POST /api/v1/export/video                POST /api/v1/export/fcpxml
+GET  /api/v1/system/health               GET  /api/v1/system/memory
+GET  /api/v1/history                     DELETE /api/v1/history/{job_id}
+```
+
+### Working too (LTX-2.5 / local packs)
+```
+POST /api/v1/models/local                DELETE /api/v1/models/local/{model_id}
+```
+
+### Working too (beta-tier in ltx-pipelines-mlx)
+```
+POST /api/v1/generate/retake             POST /api/v1/generate/extend
+POST /api/v1/generate/ic-lora
+```
+
+### Working too (J4b P1 — LoRA training)
+```
+GET  /api/v1/training/datasets           POST /api/v1/training/datasets
+GET  /api/v1/training/datasets/{id}      DELETE /api/v1/training/datasets/{id}
+POST /api/v1/training/preflight          POST /api/v1/training/runs
+GET  /api/v1/training/runs               GET  /api/v1/training/runs/{run_id}
+DELETE /api/v1/training/runs/{run_id}    POST /api/v1/training/runs/{run_id}/cancel
+WS   /ws/progress/{job_id}
+```
+
+### Untested (code exists, no end-to-end verification with real LoRAs)
+```
+GET  /api/v1/loras                       POST /api/v1/loras/load
+POST /api/v1/loras/unload/{lora_id}      PUT  /api/v1/loras/{lora_id}/strength
+POST /api/v1/loras/import
 ```
 
 ---
 
-### 🖥️ frontend
+## ⚠️ CRITICAL: Metal Memory Management
 
-**Role**: SwiftUI macOS app, UI/UX, backend communication
-**Workspace**: `app/`
-**Reads**: `app/CLAUDE.md`
+**#1 stability risk.** Without aggressive cleanup, Metal cache grows unbounded across generations → OOM after 2-4 runs.
 
-Spawn pattern:
-```
-Task(agent="frontend", prompt="Create the Xcode project. Implement ProcessManager.swift to start/stop the Python backend, BackendService.swift for HTTP+WebSocket to localhost:8000, and a minimal GenerationView with prompt field and generate button. See app/CLAUDE.md.")
-```
+### Rules (mandatory)
+1. Call `aggressive_cleanup()` (gc.collect + mx.clear_cache + mx.eval barrier) between **every** pipeline stage
+2. **Stream VAE decode** frame-by-frame to ffmpeg pipe — never decode all frames in RAM
+3. **Periodic model reload** every 5 generations (auto-triggered via generation counter in memory_manager.py)
+4. **Monitor** via `/api/v1/system/memory`: active, cache, peak memory + system available
+5. See `engine/memory_manager.py` for implementation. Streaming VAE decode handled by `ltx-pipelines-mlx`
 
-Responsibilities:
-- All SwiftUI views (Generation, Preview, History, Settings, LoRA)
-- Backend communication (HTTP + WebSocket via BackendService)
-- Python backend process lifecycle (ProcessManager)
-- Memory monitoring panel
-- "Preparing engine..." splash during warm-up
+### Warning thresholds
+UI indicators in Settings (passive warnings only — no automated actions yet):
+| Condition | Severity | UI indicator |
+|-----------|----------|--------------|
+| cache > 2× active | Warning | Yellow |
+| peak > 85% total RAM | Critical | Red |
+| system available < 4GB | Critical | Red |
 
-Key constraints:
-- SwiftUI only, MVVM, macOS 14.0+
-- Async/await for all backend calls
-- Handle backend crashes gracefully (error dialog + restart button)
-- Dark mode default
+**Not implemented:** automated pause queue, auto-unload model, proactive alerts. Warnings are display-only.
 
----
-
-### 🧪 qa
-
-**Role**: Testing, scripts, CI, stability validation
-**Workspace**: `tests/`, `scripts/`
-**Reads**: `tests/CLAUDE.md`, `scripts/CLAUDE.md`
-
-Spawn pattern:
-```
-Task(agent="qa", prompt="Create setup.sh that checks/installs python 3.12, uv, ffmpeg on macOS. Create download_models.sh. See scripts/CLAUDE.md.")
-```
-
-Responsibilities:
-- `test_marathon.py` — 10 consecutive generations stability test (BLOCKS RELEASE)
-- `test_memory.py`, `test_inference.py`, `test_api.py`
-- `setup.sh`, `download_models.sh`, `dev.sh`
-
-Key constraints:
-- Marathon test MUST pass before any sprint advances
-- All scripts idempotent
-- All tests runnable headless (no SwiftUI)
+### Marathon Test (stability gate)
+10 consecutive T2V at 97 frames 768×512. Pass: no OOM, memory gen10 within 20% of gen1, no gen >2× slower than gen1.
 
 ---
 
-## Sprint Status
+## Performance Optimizations
 
-All 5 sprints have been completed. Code is written and app builds/launches. Real MLX inference is working (T2V, I2V, preview, prompt enhancement with quantized int8 model).
+### Current Status — ALL DISABLED
+With the subprocess-per-generation architecture, none of these optimizations are active:
+- **mx.compile()** — tracing overhead (~2min) paid every subprocess invocation, compiled kernels lost on exit. Net negative.
+- **Kernel warm-up** — not implemented. Would help first gen but requires persistent model server.
+- **Latent buffer reuse** — not implemented.
 
-LTX-2.3 (22B) migration is complete: inference via `ltx-core-mlx` and `ltx-pipelines-mlx` libraries. End-to-end T2V and I2V verified working. Marathon test passed.
+To enable these: would need persistent model server (keep model loaded across gens). Dropped — incompatible with 32GB unload/reload pattern.
 
-**Remaining**: retake/extend endpoint wiring, LoRA testing, audio quality improvements.
+### What Does NOT Help (avoid)
+- KV-caching across diffusion steps (latent changes every step → invalid K/V)
+- Batching (model too large for batch>1 on consumer hardware)
+- Precision below int4 (quality degrades for DiT)
+- `mx.set_memory_limit()` (causes premature OOM, doesn't fix fragmentation)
+- Temporal sliding window on diffusion loop (breaks DiT global temporal attention)
 
 ---
 
-## File Ownership
+## Hardware
 
-```
-backend/engine/     → backend-engine owns
-backend/audio/      → backend-engine owns
-backend/api/        → backend-api owns
-backend/export/     → backend-api owns
-backend/utils/      → backend-api owns
-backend/main.py     → backend-api owns
-app/                → frontend owns
-tests/              → qa owns
-scripts/            → qa owns
-CLAUDE.md           → lead owns
-AGENTS.md           → lead owns
-pyproject.toml      → backend-api owns (backend-engine can request dep additions)
-```
+- **Minimum**: 32GB RAM. Below that, very limited (low res, few frames)
+- **Model weights**: ~21GB int8 (dominant cost, 85% of memory). Latents only ~300MB.
+- **Budget (32GB)**: OS ~4GB + model ~21GB + buffers ~3GB + Metal cache ~2-4GB
+- Backend detects chip/RAM via `/api/v1/system/info` but **no enforcement** — all resolutions remain selectable regardless of RAM
+- **Not implemented:** RAM < 32GB warning banner, auto-limit resolution/frames based on hardware
 
-## Conflict Resolution
+---
 
-- **API contract changes**: backend-api proposes → lead approves → frontend adapts
-- **Memory issues found by QA**: blocks all sprints → backend-engine fixes → QA re-tests
-- **Cross-agent file edits**: never. If you need something from another agent's territory, ask the lead to coordinate.
+## MLX Pipeline Details
+
+### Pipeline Variants (ltx-pipelines-mlx ≥0.14)
+UI `pipeline_type` → library class:
+| `pipeline_type` | Class | Notes |
+|---|---|---|
+| `distilled` (default) | `DistilledPipeline` | half-res 8 steps → 2× neural upscale 3 steps, no CFG, fastest |
+| `one-stage` | `TI2VidOneStagePipeline` | dev model + CFG at full res, 30 steps |
+| `two-stage` | `TI2VidTwoStagesPipeline` | dev+CFG 30 steps → upscale + refine |
+| `two-stage-hq` | `TI2VidTwoStagesHQPipeline` | res_2s sampler, 15 steps |
+
+I2V works on every pipeline via `image=` kwarg (no dedicated I2V class since lib 0.10). Retake & extend share the unified `RetakePipeline`. `frame_rate=` is a mandatory keyword on all generate calls (lib 0.14 breaking change). `low_ram_streaming` streams DiT blocks from disk (~75% less transformer RAM); the lib auto-tiles VAE decode on HD/long runs (budget via `LTX2_VAE_DECODE_BUDGET_GB`, default 8GB).
+
+### Progressive Diffusion Display
+`generate_v23 --preview-dir D` sets `pipeline.stepwise` to `engine/preview.EmittingPreview` (lib `StepwisePreview`): every 2 steps (+ the last) it decodes **one** latent frame of the x0 prediction (middle of the clip) → WebP in `D` → `PREVIEW:<path>` on stderr → `mlx_runner` base64s + deletes it → WebSocket `preview_frame` → `NSImage`. All pipelines (both stages of two-stage ones). ~7 previews per distilled gen. **Off when `low_ram`** (keeps the VAE decoder resident, defeats block streaming) or `LTX_PREVIEW=0`. `[estimate] … ~X remaining` lines drive a per-pass countdown (`EtaTracker`) appended to the step status.
+
+### Single-Subprocess Architecture
+Single subprocess per generation. The library's `low_memory=True` handles staged loading:
+load Gemma 3 12B → encode text → free Gemma → load transformer + VAE → generate → decode.
+Embeddings no longer passed via npz file. See `engine/mlx_runner.py`.
+
+---
+
+## LTX-2.3 Prompting Guide
+
+Structure: (1) subject appearance, (2) specific action/movement, (3) environment/lighting, (4) camera angle/movement, (5) style, (6) audio elements. One flowing paragraph, ≤200 words.
+
+Example:
+> A middle-aged woman with curly red hair wearing a green wool coat walks through a misty forest path. She looks up and smiles as sunlight breaks through the canopy. Leaves fall gently around her. Camera slowly dollies forward. Soft orchestral music. Birds chirp. Cinematic, warm color grading, shallow depth of field.
+
+---
+
+## Code Conventions
+
+### Python (backend)
+- Python 3.12+, `uv` package manager, `ruff` formatter/linter
+- Mandatory type hints, async FastAPI endpoints, Google-style docstrings
+- Dependencies: see `backend/pyproject.toml`
+
+### Swift (frontend)
+- SwiftUI (not UIKit), MVVM, Swift 5.9+, macOS 14.0+ (Sonoma min)
+- Combine for reactive flow, async/await for backend communication
+
+### General
+- Conventional commits (feat:, fix:, docs:, refactor:)
+- Branches: main, develop, feature/*. PRs required for main.
+
+---
+
+## Key Resources
+
+- **LTX-2.3**: [Blog](https://ltx.io/model/model-blog/ltx-2-3-release) · [GitHub](https://github.com/Lightricks/LTX-2) · [HuggingFace](https://huggingface.co/Lightricks/LTX-2.3) · [Prompting](https://ltx.video/blog/how-to-prompt-for-ltx-2)
+- **MLX**: [GitHub](https://github.com/ml-explore/mlx) · [Docs](https://ml-explore.github.io/mlx/) · [mlx-lm](https://github.com/ml-explore/mlx-lm)
+- **Models**: [MLX LTX-2.3](https://huggingface.co/dgrauet/ltx-2.3-mlx-q8)
+- **LTX Desktop (reference)**: [GitHub](https://github.com/Lightricks/ltx-desktop)
+
+---
+
+## Important Reminders
+
+1. **Metal memory fragmentation is the #1 risk** — aggressive_cleanup() at every stage, streaming VAE, periodic model reload
+2. **Prompt enhancement** runs in subprocess — library handles Gemma 3 12B lifecycle
+3. **VAE decode must stream to ffmpeg** — never all frames in RAM (peak OOM trigger)
+4. **ffmpeg required** — `brew install ffmpeg` or bundle static binary
+5. **Dev + distilled both supported** since ltx-pipelines-mlx 0.14 — distilled stays the default (fastest); dev pipelines need 30 steps + CFG
+6. **LTX-2.0 LoRAs incompatible with 2.3** — different latent space, must retrain
+7. **DiT has global temporal attention** — cannot window diffusion loop or use LLM-style KV-caching
+8. **1920×1080 untested on 32GB** — max verified resolution is 1280×704
+9. **Generation ↔ training are mutually exclusive** — both paths acquire the `threading.Lock`-guarded `ExclusionLock`; concurrent attempts return 409. Never bypass this lock.
+10. **macOS GPU watchdog** — sustained Metal work (training steps, full generation) can be SIGKILL'd when another GPU/display app is active. The training supervisor retries once. Advise users to close Xcode-debugged apps, games, and screen-recording tools before training.
+11. **`mx.get_peak_memory()` is unreliable during training** — reports ~6–7× the actual RSS on 32GB (MLX accounting artifact). Do not surface it as "RAM needed"; use process RSS or system available memory instead.

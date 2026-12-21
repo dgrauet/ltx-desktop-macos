@@ -26,7 +26,7 @@ Run the marathon generation stability test — the release gate for LTX Desktop 
    - **Performance stability**: no generation takes more than 2x longer than generation 1
    - **No kernel panics or Metal errors**
 
-4. If the test file doesn't exist yet, report that `tests/test_marathon.py` needs to be created first (see tests/CLAUDE.md for the spec).
+4. If the test file doesn't exist yet, report that `tests/test_marathon.py` needs to be created first (see tests/AGENTS.md for the spec).
 
 5. Report results in this format:
    ```

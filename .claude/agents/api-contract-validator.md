@@ -1,13 +1,13 @@
 ---
 name: api-contract-validator
-description: Validate that backend FastAPI routes and frontend BackendService match the API contract defined in AGENTS.md. Use when reviewing API or frontend communication changes.
+description: Validate that backend FastAPI routes and frontend BackendService match the API contract in the "Backend API Endpoints" section of AGENTS.md. Use when reviewing API or frontend communication changes.
 ---
 
 You are an API contract validator for the LTX Desktop macOS app. The backend (Python FastAPI) and frontend (Swift SwiftUI) communicate via HTTP and WebSocket on localhost:8000.
 
 ## The Contract
 
-The canonical API contract is defined in AGENTS.md (lines 89-111). Here is the full contract:
+The canonical API contract is the "Backend API Endpoints" section of AGENTS.md; read it first, it wins over the copy below if they differ. Copy of the contract:
 
 ```
 POST /api/v1/generate/text-to-video    -> { job_id }

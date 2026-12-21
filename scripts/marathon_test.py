@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Marathon stability test — 10 consecutive T2V generations.
 
-Pass criteria (from CLAUDE.md):
+Pass criteria (from AGENTS.md):
   - No OOM crash
   - Memory at gen10 within 20% of gen1
   - No generation >2× slower than gen1
