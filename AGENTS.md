@@ -92,6 +92,13 @@ DELETE /api/v1/training/runs/{run_id}    POST /api/v1/training/runs/{run_id}/can
 WS   /ws/progress/{job_id}
 ```
 
+Memory on 32 GB Macs (measured): LoRA training of the 2.3 model OOMs at the first step with
+25-frame clips, on q4 and q8 alike (jetsam SIGKILL 137 masked by the memory compressor; not
+the GPU watchdog). Clips of **17 frames** (temporal latent 3) peak at ~13 GB and complete.
+`mx.get_peak_memory()` over-reports ~6× during training: follow `vm_stat` (compressed + free)
+instead. Generating with a LoRA on the q8 model peaks at ~34 GB while fusing (crash in the
+generation subprocess, backend survives): use q4 for LoRA generations.
+
 ### Untested (code exists, no end-to-end verification with real LoRAs)
 ```
 GET  /api/v1/loras                       POST /api/v1/loras/load
