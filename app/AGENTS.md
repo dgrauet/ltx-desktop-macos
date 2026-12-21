@@ -170,3 +170,19 @@ app/
 - **Parameter controls**: use `Slider`, `Stepper`, `Picker` — avoid text fields for numeric values
 - **Drag & drop** for image upload (I2V) on the GenerationView
 - **Keyboard shortcuts**: Cmd+G = Generate, Cmd+E = Enhance prompt, Esc = Cancel generation
+- **Parameter panel width**: GenerationView's settings panel is bounded to 320–400 pt in an
+  `HSplitView` and SwiftUI doesn't clip: a fixed-width row wider than ~400 pt slides under
+  the preview. Use menu pickers, not wide segmented ones.
+- **Video playback**: use `PlayerView` (NSViewRepresentable over `AVPlayerView`, in
+  GenerationView.swift). SwiftUI `VideoPlayer` crashed (SIGABRT in
+  `getSuperclassMetadata`) on its first post-generation use on macOS 26.5.1.
+
+## Verifying the UI
+
+- Single-file SourceKit diagnostics ("Cannot find type X in scope") are false positives in
+  this Xcode project: only `xcodebuild` is authoritative.
+- Visual check: build Debug, `open` the app from
+  `~/Library/Developer/Xcode/DerivedData/LTXDesktop-*/Build/Products/Debug/LTXDesktop.app`,
+  then capture its window with `screencapture -x -R<x,y,w,h>` (window bounds from
+  `CGWindowListCopyWindowInfo`, e.g. through `swift -e`). The terminal needs the Screen
+  Recording permission.

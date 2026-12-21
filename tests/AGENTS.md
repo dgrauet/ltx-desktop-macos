@@ -106,6 +106,22 @@ Prompt Enhancement Tests (via Gemma 3 12B / ltx-core-mlx)
 
 ## Running Tests
 
+Install the dev extra once, inside `backend/`: `uv sync --extra dev` (a plain `uv sync`
+skips pytest). Then run pytest **through the backend interpreter**:
+`uv run --project backend python -m pytest <files>`. A bare `pytest` (or `uv run pytest`)
+resolves Homebrew's global pytest, which lacks `ltx_pipelines_mlx`.
+
+Name the files you need instead of running `tests/`: `test_marathon.py` runs real
+generations with the full models, and `test_api.py` needs a running backend, triggers real
+MLX generations (cancel the queued jobs afterwards) and still targets endpoints that were
+never implemented (`/generate/preview`, `/audio/tts`, `/audio/music`). Fast files with no
+model: `tests/test_ic_lora_kwargs.py`, `tests/test_ffmpeg_edges.py`.
+
+When wiring a new library pipeline mode, bind the kwargs to
+`inspect.signature(Pipeline.generate_and_save)` in a test (see `test_ic_lora_kwargs.py`):
+modes don't share a kwargs shape (IC-LoRA takes no `cfg_scale`/`stg_scale`), and the
+mismatch only shows on a real generation.
+
 ```bash
 # Full suite (requires models downloaded + backend running)
 pytest tests/ -v -s
