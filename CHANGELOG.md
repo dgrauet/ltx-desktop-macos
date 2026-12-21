@@ -95,4 +95,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * release 0.2.0 ([b7f5070](https://github.com/dgrauet/ltx-desktop-macos/commit/b7f5070ee1dae51f43451bc07541d5754ab56abf))
 
+## [0.1.0](https://github.com/dgrauet/ltx-desktop-macos/releases/tag/v0.1.0) (2026-06-22)
+
+
+### Features
+
+* **ci:** DMG / app bundle build workflow, codesigning and release scripts ([#5](https://github.com/dgrauet/ltx-desktop-macos/pull/5)). Contributed by [@lmangani](https://github.com/lmangani).
+
 ## [Unreleased]
