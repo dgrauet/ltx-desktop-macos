@@ -108,7 +108,7 @@ Add to the SwiftUI frontend:
 
 ### 5. Update API Contract
 
-Add the new endpoint to the API contract in `AGENTS.md` (lines 89-111) if not already present.
+Add the new endpoint to the API contract in the "Backend API Endpoints" section of `AGENTS.md` if not already present.
 
 ### 6. Test
 
