@@ -14,11 +14,11 @@ A local alternative to [Lightricks LTX Desktop](https://github.com/Lightricks/lt
 
 | Component | Minimum | Recommended |
 |-----------|---------|-------------|
-| macOS | 14.0 Sonoma | 15 Sequoia or later |
+| macOS | 26 Tahoe | Latest |
 | RAM | 32 GB | 64 GB+ |
 | Chip | Apple M1 Pro | M3 Max / M4 Ultra |
 | Disk | 60 GB free | 100 GB+ free |
-| Xcode | 15.0+ | Latest |
+| Xcode | 26.0+ | Latest |
 | Python | 3.12+ | 3.12 |
 
 > **16 GB machines**: very limited — low resolutions only.

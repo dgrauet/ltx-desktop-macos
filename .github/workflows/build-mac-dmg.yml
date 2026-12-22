@@ -16,7 +16,9 @@ permissions:
 jobs:
   build-mac-dmg:
     name: Build macOS DMG
-    runs-on: macos-latest
+    # Homebrew's ffmpeg is built for the runner's macOS: a newer runner would silently raise the
+    # minimum version of the app above MACOSX_DEPLOYMENT_TARGET. Change both together.
+    runs-on: macos-26
 
     steps:
       - name: Resolve release tag
