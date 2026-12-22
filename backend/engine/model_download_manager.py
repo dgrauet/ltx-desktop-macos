@@ -344,6 +344,11 @@ class ModelDownloadManager:
             result.append(_public_entry(m, downloaded=m["_present"], size_gb=size))
         return result
 
+    def video_model_repos(self) -> list[str]:
+        """HF repo IDs, then local pack directories, of every known video model."""
+        known = [*_KNOWN_MODELS, *_local_entries()]
+        return [m["hf_repo"] for m in known if m["model_type"] == "video_generator"]
+
     def get_model(self, model_id: str) -> dict[str, Any] | None:
         """Get model info by ID, or None if unknown.
 

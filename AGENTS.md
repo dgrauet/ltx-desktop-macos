@@ -25,6 +25,7 @@ Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local infe
 - **Not on 2.5**: IC-LoRA, TeaCache, LoRA training (trainer 2.3-only), and any library LoRA (all target 2.3). The API returns 400; the UI hides them. Prompt enhancement still works (the app uses a standalone Gemma 3).
 - q8 transformer ≈ 19 GB → **low-RAM streaming forced on Macs < 64 GB** (`_apply_family_rules`). Verified 32 GB: q4 distilled 768×512×25 in ~2 min.
 - HF repos `dgrauet/ltx-2.5-mlx-q8` (~75 GB) / `-q4` (~47 GB) are **gated** (token + licence). Existing packs can be registered as **local models** (`POST /api/v1/models/local`, stored in `~/.ltx-desktop/local_models.json`; never deleted from disk).
+- The model picked in Settings is saved in `~/.ltx-desktop/selected_model.json`. Read it through `main._current_video_model()`: when it is missing from disk, another model on disk is used instead of downloading the default q8.
 
 ### MLX on Apple Silicon
 - Unified CPU/GPU memory — no data copying

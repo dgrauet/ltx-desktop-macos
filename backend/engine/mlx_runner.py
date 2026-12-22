@@ -157,6 +157,11 @@ def get_model_repo(repo_id: str | None = None) -> tuple[str, bool]:
     return target_repo, True
 
 
+def is_model_on_disk(repo_id: str) -> bool:
+    """Whether a HF repo is in the cache, or a local pack directory exists."""
+    return Path(get_model_repo(repo_id)[0]).is_dir()
+
+
 def _resolve_hf_model(repo_id: str) -> str | None:
     """Check HF cache for a downloaded model. Returns directory path or None.
 
