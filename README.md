@@ -112,10 +112,10 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 - **Memory monitor**: real-time Metal memory stats with color-coded warnings
 - **Streaming VAE decode**: frames decoded one-by-one into ffmpeg pipe (never all in RAM)
 - **Export**: MP4 with H.264 encoding + AAC audio
+- **LoRA**: style LoRAs and IC-LoRAs on LTX-2.3, checked with real LoRAs on the q4 model
 
 ### Not Yet Working
 
-- **LoRA**: UI exists (scan, toggle, strength slider) but untested with real LTX-2.3 LoRA models
 - **Retake / Extend**: real inference via ltx-pipelines-mlx, endpoints need wiring
 - **FCPXML export**: endpoint exists but untested
 
@@ -179,7 +179,6 @@ Use the Enhance button (Cmd+E) to auto-expand short prompts.
 ## Roadmap
 
 - Audio quality tuning (vocoder output noisy)
-- LoRA testing with real LTX-2.3 compatible models
 - Video retake & extend endpoint wiring (library support ready)
 - FCPXML export for Final Cut Pro / DaVinci Resolve
 - Performance: persistent model server for mx.compile() (currently disabled — incompatible with subprocess-per-gen architecture)

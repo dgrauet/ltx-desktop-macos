@@ -242,7 +242,7 @@ def build_t2v_gen_kwargs(args: argparse.Namespace) -> dict:
         from ltx_pipelines_mlx.utils.args import ImageConditioningInput
 
         gen_kwargs["images"] = [
-            ImageConditioningInput(
+            ImageConditioningInput.at(
                 path=args.image, frame_idx=0, strength=args.image_strength,
             )
         ]
@@ -285,7 +285,7 @@ def _run_a2v(pipeline, args: argparse.Namespace) -> None:
         from ltx_pipelines_mlx.utils.args import ImageConditioningInput
 
         gen_kwargs["images"] = [
-            ImageConditioningInput(
+            ImageConditioningInput.at(
                 path=args.image, frame_idx=0, strength=args.image_strength,
             )
         ]
@@ -321,7 +321,7 @@ def build_ic_lora_gen_kwargs(args: argparse.Namespace) -> dict:
     if args.image:
         from ltx_pipelines_mlx.utils.args import ImageConditioningInput
         gen_kwargs["images"] = [
-            ImageConditioningInput(path=args.image, frame_idx=0, strength=args.image_strength),
+            ImageConditioningInput.at(path=args.image, frame_idx=0, strength=args.image_strength),
         ]
     return gen_kwargs
 
