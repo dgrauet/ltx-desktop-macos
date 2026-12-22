@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.3](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.2...v0.2.3) (2026-12-22)
 
 
+### What changes for you
+
+* LoRAs now work on the q4 model. Before, they had almost no effect, so renders with a LoRA look different.
+* Generations no longer fail after about 20 seconds with a GPU error while the display is on. The display may stutter during a render.
+* The model you choose in Settings is kept after a restart.
+* Image-to-video renders can differ slightly at the same seed.
+
 ### Bug Fixes
 
 * **deps:** update ltx-2-mlx to 0.19.0 so LoRAs work on q4 models ([#19](https://github.com/dgrauet/ltx-desktop-macos/issues/19)) ([7d4d61d](https://github.com/dgrauet/ltx-desktop-macos/commit/7d4d61d4279d31e54807ab263fe6218c2dbc718a))
