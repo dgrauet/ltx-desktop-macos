@@ -14,6 +14,7 @@ import main
 
 def test_extend_forwards_selected_model(monkeypatch) -> None:
     monkeypatch.setattr(main, "selected_video_model", "dgrauet/ltx-2.3-mlx-q4")
+    monkeypatch.setattr(main, "is_model_on_disk", lambda repo: True)
     generate = AsyncMock(side_effect=RuntimeError("stop after capture"))
     monkeypatch.setattr(main.extend_pipeline, "generate", generate)
     monkeypatch.setattr(main, "_broadcast_progress", AsyncMock())

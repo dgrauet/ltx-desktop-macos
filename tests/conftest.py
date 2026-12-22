@@ -16,6 +16,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
 BACKEND_URL = "http://127.0.0.1:8000"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_model_selection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Never let a test overwrite the developer's own model choice in ~/.ltx-desktop."""
+    import model_selection
+
+    monkeypatch.setattr(model_selection, "SELECTION_PATH", tmp_path / "selected_model.json")
+
+
 @pytest.fixture(scope="session")
 def backend_process():
     """Start the backend server for testing and tear it down after."""

@@ -24,11 +24,18 @@ from pydantic import BaseModel, Field
 
 import dataset_store
 import history_store
+import model_selection
 import preset_manager
 import training_store
 from engine.lora_manager import LoRAManager
 from engine.memory_manager import aggressive_cleanup, get_memory_stats, memory_pressure_monitor
-from engine.mlx_runner import get_model_repo, get_python_binary, run_prompt_enhance
+from engine.mlx_runner import (
+    DEFAULT_MODEL_REPO,
+    get_model_repo,
+    get_python_binary,
+    is_model_on_disk,
+    run_prompt_enhance,
+)
 from engine import local_models
 from engine.model_download_manager import ModelDownloadManager, resolve_ic_lora_path
 from engine.model_family import FAMILY_25, capabilities, detect_family, family_from_repo_name
@@ -55,7 +62,8 @@ iclora_pipeline = IcLoraVideoPipeline(model_manager)
 retake_pipeline = RetakePipeline(model_manager)
 extend_pipeline = ExtendPipeline(model_manager)
 lora_manager = LoRAManager(model_manager)
-# Selected video generation model (HF repo ID, None = default)
+# Video model picked by the user (HF repo ID or local pack directory), restored at startup.
+# Read it through _current_video_model(), which checks that it is still on disk.
 selected_video_model: str | None = None
 
 # Job tracking: job_id -> {status, progress, result, error, job_type, prompt, priority}
@@ -79,7 +87,9 @@ _active_training: dict[str, tuple[Any, Any]] = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: load model stub, warm up, seed history, start queue. Shutdown: unload."""
+    global selected_video_model
     log.info("Starting LTX Desktop backend...")
+    selected_video_model = model_selection.load()
     model_manager.load_model("default")  # Stub — actual model resolved at generation time
     aggressive_cleanup()
     # Populate history with existing video files not yet tracked
@@ -694,13 +704,12 @@ class ModelDeleteResponse(BaseModel):
 @app.get("/api/v1/models", response_model=ModelListResponse)
 async def list_models():
     """List all known models with download status, size, and selected model."""
-    global selected_video_model
     models = model_download_manager.list_models()
     total = sum(m["size_gb"] for m in models if m["downloaded"])
     return ModelListResponse(
         models=[ModelInfoResponse(**m) for m in models],
         total_disk_gb=round(total, 2),
-        selected_video_model=selected_video_model,
+        selected_video_model=_current_video_model(),
     )
 
 
@@ -725,6 +734,7 @@ async def select_model(req: ModelSelectRequest):
     for m in model_download_manager.list_models():
         if m["id"] == req.model_id:
             selected_video_model = m["hf_repo"]
+            model_selection.save(selected_video_model)
             break
 
     log.info("Selected video model: %s (%s)", req.model_id, selected_video_model)
@@ -758,6 +768,7 @@ async def unregister_local_model(model_id: str):
     local_models.unregister(model_id)
     if selected_video_model == entry["path"]:
         selected_video_model = None
+        model_selection.save(None)
     return {"success": True, "model_id": model_id}
 
 
@@ -877,9 +888,21 @@ def _system_ram_gb() -> float:
         return 0.0
 
 
+def _current_video_model() -> str | None:
+    """The user's model if it is on disk, else one that is (the default first), else None.
+
+    Without this, a missing model would be downloaded in full when a generation starts. The user's
+    choice is kept, so a pack on an external drive is used again once the drive is back.
+    """
+    candidates = [
+        selected_video_model, DEFAULT_MODEL_REPO, *model_download_manager.video_model_repos(),
+    ]
+    return next((repo for repo in candidates if repo and is_model_on_disk(repo)), None)
+
+
 def _selected_family() -> str:
     """Model family ("2.3"/"2.5") of the currently selected video model."""
-    path, _ = get_model_repo(selected_video_model)
+    path, _ = get_model_repo(_current_video_model())
     if Path(path).is_dir():
         return detect_family(path)
     return family_from_repo_name(path)
@@ -1037,7 +1060,7 @@ async def _run_t2v(job_id: str, req: T2VRequest) -> None:
             pipeline_type=req.pipeline_type,
             low_ram=req.low_ram,
             lora_args=_resolve_lora_args(req.lora_ids),
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
             negative_prompt=req.negative_prompt,
             dfr_spatial_upscalings=req.dfr_spatial_upscalings,
             dfr_temporal_upscalings=req.dfr_temporal_upscalings,
@@ -1110,7 +1133,7 @@ async def _run_i2v(job_id: str, req: I2VRequest) -> None:
             low_ram=req.low_ram,
             image_strength=req.image_strength,
             lora_args=_resolve_lora_args(req.lora_ids),
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
             negative_prompt=req.negative_prompt,
             dfr_spatial_upscalings=req.dfr_spatial_upscalings,
             dfr_temporal_upscalings=req.dfr_temporal_upscalings,
@@ -1209,7 +1232,7 @@ async def _run_a2v(job_id: str, req: A2VRequest) -> None:
             audio_start=req.audio_start,
             low_ram=req.low_ram,
             lora_args=_resolve_lora_args(req.lora_ids),
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
             negative_prompt=req.negative_prompt,
             progress_callback=progress_cb,
         )
@@ -1297,7 +1320,7 @@ async def _run_ic_lora(job_id: str, req: ICLoraRequest) -> None:
             ic_lora_strength=req.ic_lora_strength,
             conditioning_strength=req.conditioning_strength,
             skip_stage_2=req.skip_stage_2, low_ram=req.low_ram,
-            model_repo_id=selected_video_model, progress_callback=progress_cb,
+            model_repo_id=_current_video_model(), progress_callback=progress_cb,
         )
         jobs[job_id]["status"] = "completed"
         jobs[job_id]["progress"] = 1.0
@@ -1388,7 +1411,7 @@ async def _run_retake(job_id: str, req: RetakeRequest) -> None:
             steps=req.steps,
             seed=_resolve_seed(req.seed),
             fps=req.fps,
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
             negative_prompt=req.negative_prompt,
             progress_callback=progress_cb,
         )
@@ -1448,7 +1471,7 @@ async def _run_extend(job_id: str, req: ExtendRequest) -> None:
             steps=req.steps,
             seed=_resolve_seed(req.seed),
             fps=req.fps,
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
             negative_prompt=req.negative_prompt,
             progress_callback=progress_cb,
         )
@@ -1501,7 +1524,7 @@ async def enhance_prompt(req: EnhanceRequest):
         enhanced = await run_prompt_enhance(
             prompt=req.prompt,
             is_i2v=req.is_i2v,
-            model_repo_id=selected_video_model,
+            model_repo_id=_current_video_model(),
         )
         return EnhanceResponse(original=req.prompt, enhanced=enhanced)
     except Exception as e:
@@ -2094,7 +2117,7 @@ async def _training_supervisor(
 
     backend_dir = Path(__file__).resolve().parent
     python_bin = get_python_binary()
-    model_path, _ = get_model_repo(selected_video_model)
+    model_path, _ = get_model_repo(_current_video_model())
     data_root = str(dataset_store.dataset_dir(dataset_id))
     precomputed = dataset_store.precomputed_dir(dataset_id)
     output_dir = str(training_store.run_dir(run_id))
@@ -2261,7 +2284,7 @@ async def training_preflight(req: TrainingPreflightRequest):
 
     backend_dir = Path(__file__).resolve().parent
     python_bin = get_python_binary()
-    model_path, _ = get_model_repo(selected_video_model)
+    model_path, _ = get_model_repo(_current_video_model())
 
     try:
         dataset_store.materialize_captions(dataset_id)
