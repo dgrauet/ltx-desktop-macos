@@ -232,5 +232,5 @@ Example:
 7. **DiT has global temporal attention** — cannot window diffusion loop or use LLM-style KV-caching
 8. **1920×1080 untested on 32GB** — max verified resolution is 1280×704
 9. **Generation ↔ training are mutually exclusive** — both paths acquire the `threading.Lock`-guarded `ExclusionLock`; concurrent attempts return 409. Never bypass this lock.
-10. **macOS GPU watchdog** — sustained Metal work (training steps, full generation) can be SIGKILL'd when another GPU/display app is active. The training supervisor retries once. Advise users to close Xcode-debugged apps, games, and screen-recording tools before training.
+10. **macOS GPU watchdog** — sustained Metal work (training steps, full generation) can be SIGKILL'd when another GPU/display app is active. `engine/__init__.py` sets `AGX_RELAX_CDM_CTXSTORE_TIMEOUT=1` for the backend and all its subprocesses, which avoids most kills; set it to another value in the environment to opt out. The training supervisor retries once. Advise users to close Xcode-debugged apps, games, and screen-recording tools before training.
 11. **`mx.get_peak_memory()` is unreliable during training** — reports ~6–7× the actual RSS on 32GB (MLX accounting artifact). Do not surface it as "RAM needed"; use process RSS or system available memory instead.
