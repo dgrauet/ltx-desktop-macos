@@ -122,6 +122,19 @@ def preview_enabled(low_ram: bool) -> bool:
 # Model resolution
 # ---------------------------------------------------------------------------
 
+def _failure_message(returncode: int, error_tail: str) -> str:
+    """Explain a failed generation subprocess from its exit code and last stderr lines."""
+    if "ImpactingInteractivity" in error_tail or "Impacting Interactivity" in error_tail:
+        # Checked first: MLX may abort (-6) on this error too, and memory is not the cause.
+        return (
+            "macOS stopped the GPU work to keep the display responsive. Close other apps that use "
+            f"the GPU, or let the display sleep, then try again (exit {returncode}). {error_tail}"
+        )
+    if returncode == -6:
+        return f"GPU out of memory (exit code -6). {error_tail}"
+    return f"Generation subprocess failed (exit {returncode}). {error_tail}"
+
+
 def get_model_repo(repo_id: str | None = None) -> tuple[str, bool]:
     """Resolve a HuggingFace repo ID to a local cache path.
 
@@ -467,11 +480,7 @@ async def run_mlx_generation(
         if proc.returncode != 0:
             # Build error message from captured stderr tail (readline already consumed everything)
             error_tail = "\n".join(_stderr_tail)[-1000:]
-            if proc.returncode == -6:
-                raise RuntimeError(f"GPU out of memory (exit code -6). {error_tail}")
-            raise RuntimeError(
-                f"Generation subprocess failed (exit {proc.returncode}). {error_tail}"
-            )
+            raise RuntimeError(_failure_message(proc.returncode, error_tail))
 
         return {
             "output_path": output_path,
