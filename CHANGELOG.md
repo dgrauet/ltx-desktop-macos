@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.2...v0.2.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** update ltx-2-mlx to 0.19.0 so LoRAs work on q4 models ([#19](https://github.com/dgrauet/ltx-desktop-macos/issues/19)) ([7d4d61d](https://github.com/dgrauet/ltx-desktop-macos/commit/7d4d61d4279d31e54807ab263fe6218c2dbc718a))
+* **engine:** keep macOS from stopping generations while the display is on ([#20](https://github.com/dgrauet/ltx-desktop-macos/issues/20)) ([d9db36f](https://github.com/dgrauet/ltx-desktop-macos/commit/d9db36f3e8af83f190e891455ff20b07b9a94260))
+* **models:** remember the selected model and never replace it by a download ([#22](https://github.com/dgrauet/ltx-desktop-macos/issues/22)) ([1258208](https://github.com/dgrauet/ltx-desktop-macos/commit/12582084c4568a86d8e1add21eb30583381b41c1))
+
 ## [0.2.2](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.1...v0.2.2) (2026-09-26)
 
 
