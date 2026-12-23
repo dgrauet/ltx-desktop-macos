@@ -129,6 +129,11 @@ class ModelsViewModel: ObservableObject {
         return state.status == "pending" || state.status == "downloading"
     }
 
+    /// Names of the models being downloaded, for a one-line status outside Settings.
+    var downloadingNames: [String] {
+        activeDownloads.keys.sorted().map { id in models.first { $0.id == id }?.name ?? id }
+    }
+
     func downloadProgress(_ modelId: String) -> Double {
         activeDownloads[modelId]?.progress ?? 0.0
     }

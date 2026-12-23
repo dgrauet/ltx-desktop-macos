@@ -30,8 +30,11 @@ struct GenerationView: View {
     @EnvironmentObject var backendService: BackendService
     @EnvironmentObject var vm: GenerationViewModel
     @EnvironmentObject var editor: EditorViewModel
+    @EnvironmentObject var modelsVM: ModelsViewModel
     /// Called after the result is added to the editor (switches to the Editor tab).
     var onSendToEditor: () -> Void = {}
+    /// Opens the model list, to pick another model than the default one.
+    var onChooseModel: () -> Void = {}
     @AppStorage("promptEnhanceEnabled") private var enhanceEnabled: Bool = true
     @State private var player: AVPlayer?
     @State private var showQueuePopover = false
@@ -66,6 +69,33 @@ struct GenerationView: View {
             await vm.loadPresets(service: backendService)
             await vm.fetchLoRAs(service: backendService)
             await vm.loadModelContext(service: backendService)
+            if modelsVM.models.isEmpty { modelsVM.loadModels(service: backendService) }
+        }
+        .onChange(of: modelsVM.selectedVideoModel) {
+            // A download just finished: show the options of the model that is now used.
+            Task { await vm.loadModelContext(service: backendService) }
+        }
+        .alert(
+            "Download needed",
+            isPresented: Binding(
+                get: { vm.missingModels != nil },
+                set: { if !$0 { vm.missingModels = nil } }
+            ),
+            presenting: vm.missingModels
+        ) { missing in
+            if missing.fits {
+                Button("Download \(MissingModels.label(missing.totalGb))") {
+                    for model in missing.toDownload {
+                        modelsVM.startDownload(modelId: model.id, service: backendService)
+                    }
+                }
+            }
+            if missing.needsVideoModel {
+                Button("Choose Another Model…") { onChooseModel() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { missing in
+            Text(downloadMessage(missing))
         }
         .alert("Save Preset", isPresented: $showSavePresetAlert) {
             TextField("Preset name", text: $newPresetName)
@@ -80,6 +110,33 @@ struct GenerationView: View {
             Button("Cancel", role: .cancel) {
                 newPresetName = ""
             }
+        }
+    }
+
+    private func downloadMessage(_ missing: MissingModels) -> String {
+        let list = missing.toDownload
+            .map { "\($0.name): \(MissingModels.label($0.sizeGb))" }
+            .joined(separator: "\n")
+        let space = "Free disk space: \(MissingModels.label(missing.freeGb))."
+        return "Not on this Mac yet:\n\(list)\n\n"
+            + (missing.fits ? space : "\(space) That is not enough to download \(MissingModels.label(missing.totalGb)).")
+    }
+
+    /// Shown while models download. No percentage: the backend does not report a real one.
+    @ViewBuilder
+    private var downloadStatus: some View {
+        if !modelsVM.activeDownloads.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView().progressViewStyle(.linear)
+                Text("Downloading \(modelsVM.downloadingNames.joined(separator: " and ")). Keep the app open; you can generate when it is finished.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if let error = modelsVM.errorMessage {
+            Text("Models: \(error)")
+                .foregroundStyle(.red)
+                .font(.caption)
         }
     }
 
@@ -518,6 +575,8 @@ struct GenerationView: View {
                         }
                     }
                 }
+
+                downloadStatus
 
                 // Error
                 if let error = vm.errorMessage {

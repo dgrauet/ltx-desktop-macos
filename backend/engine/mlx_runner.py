@@ -280,6 +280,10 @@ async def run_mlx_generation(
     """
     python_bin = venv_python or get_venv_python()
     model_repo, _ = get_model_repo(model_repo_id)
+    if not Path(model_repo).is_dir():
+        # Given a repo ID, the library would download the whole repo without asking. The API refuses
+        # such a request first; this covers a model deleted while its job was waiting in the queue.
+        raise RuntimeError(f"{model_repo} is not on this Mac. Download it in Settings > Models.")
     backend_dir = str(Path(__file__).resolve().parent.parent)
 
     # Build command

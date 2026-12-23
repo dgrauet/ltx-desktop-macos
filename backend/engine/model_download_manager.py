@@ -21,13 +21,17 @@ log = logging.getLogger(__name__)
 # HuggingFace cache root
 _HF_CACHE = Path.home() / ".cache" / "huggingface" / "hub"
 
-# Known model definitions: id -> metadata
+# Text encoder of the LTX-2.3 models, and prompt enhancer of every model
+TEXT_ENCODER_ID = "gemma-3-12b-it-4bit"
+
+# Known model definitions: id -> metadata. ``size_gb`` is what a download really transfers, in
+# decimal GB: the whole repo (every transformer variant and LoRA), or ``hf_allow_patterns`` only.
 _KNOWN_MODELS: list[dict[str, Any]] = [
     {
         "id": "ltx-2.3-mlx-q8",
         "name": "LTX-2.3 (int8)",
         "description": "Recommended. Best quality/size balance. 8-step distilled, int8 quantized.",
-        "size_gb": 28.0,
+        "size_gb": 87.5,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q8",
         "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx-q8",
@@ -38,7 +42,7 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "id": "ltx-2.3-mlx-q4",
         "name": "LTX-2.3 (int4)",
         "description": "Smaller and faster. Some quality loss. 8-step distilled, int4 quantized.",
-        "size_gb": 15.0,
+        "size_gb": 59.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q4",
         "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx-q4",
@@ -49,7 +53,7 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "id": "ltx-2.3-mlx",
         "name": "LTX-2.3 (bf16)",
         "description": "Full precision. Best quality, largest size. Requires 64GB+ RAM.",
-        "size_gb": 42.0,
+        "size_gb": 139.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx",
         "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx",
@@ -77,7 +81,7 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
             "LTX-2.5, int4 quantized: smaller, some quality loss. Gemma 4 text encoder built in. "
             "Gated: needs an HF token and licence."
         ),
-        "size_gb": 47.0,
+        "size_gb": 50.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.5-mlx-q4",
         "check_file": "transformer-distilled.safetensors",
@@ -103,10 +107,11 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "description": (
             "Text encoder for LTX-2.3 video generation, and the prompt enhancer for every model."
         ),
-        "size_gb": 6.0,
+        "size_gb": 8.1,
         "model_type": "text_encoder",
         "hf_repo": "mlx-community/gemma-3-12b-it-4bit",
-        "check_file": "config.json",
+        # Both shards: the small config.json arrives first and proves nothing.
+        "check_files": ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"],
     },
     {
         "id": "ltx-2.3-spatial-upscaler",
@@ -228,10 +233,10 @@ def _is_downloaded(model_def: dict[str, Any]) -> bool:
 
         repo = model_def["hf_repo"]
 
-        # For partial downloads (upscaler), check allow_patterns files
-        allow_patterns = model_def.get("hf_allow_patterns")
-        if allow_patterns:
-            for fn in allow_patterns:
+        # Partial downloads (upscaler) and sharded weights: every listed file must be there
+        required = model_def.get("hf_allow_patterns") or model_def.get("check_files")
+        if required:
+            for fn in required:
                 cached = try_to_load_from_cache(repo, fn)
                 if not cached or not isinstance(cached, str):
                     return False
@@ -269,6 +274,16 @@ def resolve_ic_lora_path(model_id: str | None = None) -> str | None:
         return None
     cached = try_to_load_from_cache(entry["hf_repo"], patterns[0])
     return cached if isinstance(cached, str) else None
+
+
+def free_disk_gb() -> float:
+    """Free space, in decimal GB, on the volume that holds the HuggingFace cache."""
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    path = Path(HF_HUB_CACHE)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return round(shutil.disk_usage(path).free / 1e9, 1)
 
 
 def _public_entry(m: dict[str, Any], *, downloaded: bool, size_gb: float) -> dict[str, Any]:
@@ -322,8 +337,12 @@ class ModelDownloadManager:
         self._downloads: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
 
-    def list_models(self) -> list[dict[str, Any]]:
+    def list_models(self, *, measure: bool = True) -> list[dict[str, Any]]:
         """Return list of all known models with download status.
+
+        Args:
+            measure: Replace the catalog size of downloaded models by their size on disk (walks
+                their files).
 
         Returns:
             List of dicts with id, name, description, size_gb, model_type,
@@ -333,14 +352,15 @@ class ModelDownloadManager:
         for m in _KNOWN_MODELS:
             downloaded = _is_downloaded(m)
             actual_size = m["size_gb"]
-            if downloaded:
+            if downloaded and measure:
                 cache_dir = _HF_CACHE / ("models--" + m["hf_repo"].replace("/", "--"))
                 disk_size = _dir_size_gb(cache_dir)
                 if disk_size > 0.1:
                     actual_size = round(disk_size, 2)
             result.append(_public_entry(m, downloaded=downloaded, size_gb=actual_size))
         for m in _local_entries():
-            size = round(_dir_size_gb(Path(m["hf_repo"])), 2) if m["_present"] else 0.0
+            present = m["_present"]
+            size = round(_dir_size_gb(Path(m["hf_repo"])), 2) if present and measure else 0.0
             result.append(_public_entry(m, downloaded=m["_present"], size_gb=size))
         return result
 
@@ -348,6 +368,19 @@ class ModelDownloadManager:
         """HF repo IDs, then local pack directories, of every known video model."""
         known = [*_KNOWN_MODELS, *_local_entries()]
         return [m["hf_repo"] for m in known if m["model_type"] == "video_generator"]
+
+    def downloading_ids(self) -> set[str]:
+        """IDs of the models being downloaded right now."""
+        with self._lock:
+            return {
+                d["model_id"] for d in self._downloads.values()
+                if d["status"] in ("pending", "downloading")
+            }
+
+    def downloading_repos(self) -> set[str]:
+        """HF repo IDs being downloaded right now: their main file can be there before the rest."""
+        ids = self.downloading_ids()
+        return {m["hf_repo"] for m in _KNOWN_MODELS if m["id"] in ids}
 
     def get_model(self, model_id: str) -> dict[str, Any] | None:
         """Get model info by ID, or None if unknown.
@@ -425,15 +458,8 @@ class ModelDownloadManager:
             )
 
             # Verify the download is complete (safetensors files exist in snapshot)
-            from huggingface_hub import try_to_load_from_cache
-            verify_file = (
-                allow_patterns[0] if allow_patterns else model_def.get("check_file", "config.json")
-            )
-            cached = try_to_load_from_cache(hf_repo, verify_file)
-            if not cached or not isinstance(cached, str):
-                raise RuntimeError(
-                    f"Download incomplete: {verify_file} not found in cache for {hf_repo}"
-                )
+            if not _is_downloaded(model_def):
+                raise RuntimeError(f"Download incomplete: files are missing in cache for {hf_repo}")
 
             with self._lock:
                 self._downloads[download_id]["status"] = "completed"

@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var backendService: BackendService
     @StateObject private var memoryVM = MemoryViewModel()
-    @StateObject private var modelsVM = ModelsViewModel()
+    @EnvironmentObject var modelsVM: ModelsViewModel
 
     // General — Prompt Enhancement
     @AppStorage("promptEnhanceEnabled") private var enhanceEnabled: Bool = true
@@ -343,7 +343,6 @@ struct SettingsView: View {
         }
         .onDisappear {
             memoryVM.stopPolling()
-            modelsVM.stopAllPolling()
         }
         .alert(
             "Delete Model",

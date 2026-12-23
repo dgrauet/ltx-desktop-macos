@@ -495,6 +495,9 @@ class BackendService: ObservableObject {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 428, let refusal = try? decoder.decode(MissingModelsResponse.self, from: data) {
+                throw BackendError.modelsMissing(refusal.detail)
+            }
             let body = String(data: data, encoding: .utf8) ?? "(no body)"
             throw BackendError.requestFailed(code, body)
         }
@@ -509,9 +512,12 @@ struct SuccessResponse: Decodable {
 
 enum BackendError: LocalizedError {
     case requestFailed(Int, String)
+    /// The request needs models that are not on this Mac; nothing was downloaded.
+    case modelsMissing(MissingModels)
 
     var errorDescription: String? {
         switch self {
+        case .modelsMissing(let missing): return missing.message
         case .requestFailed(let code, let body): return "HTTP \(code): \(body)"
         }
     }

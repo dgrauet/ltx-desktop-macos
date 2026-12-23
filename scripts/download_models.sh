@@ -18,8 +18,8 @@ HF_CACHE="${HF_HOME:-$HOME/.cache/huggingface}/hub"
 # 1. Check disk space
 echo -e "${BLUE}Checking disk space...${NC}"
 AVAILABLE_GB=$(df -g "$HOME" | tail -1 | awk '{print $4}')
-if [ "$AVAILABLE_GB" -lt 50 ]; then
-    echo -e "${YELLOW}⚠ Only ${AVAILABLE_GB}GB free. Models require ~50GB total.${NC}"
+if [ "$AVAILABLE_GB" -lt 100 ]; then
+    echo -e "${YELLOW}⚠ Only ${AVAILABLE_GB}GB free. Models require ~100GB total.${NC}"
     echo -e "${YELLOW}  Proceeding anyway — downloads can be resumed if interrupted.${NC}"
 else
     echo -e "${GREEN}✓ ${AVAILABLE_GB}GB available${NC}"
@@ -43,14 +43,14 @@ else
     echo -e "${GREEN}✓ huggingface-cli installed${NC}"
 fi
 
-# 3. Download LTX-2.3 pre-converted MLX model (int8 quantized, ~28GB)
+# 3. Download LTX-2.3 pre-converted MLX model (int8 quantized, ~88GB)
 LTX_MODEL="dgrauet/ltx-2.3-mlx-q8"
 LTX_CACHE_DIR="$HF_CACHE/models--dgrauet--ltx-2.3-mlx-q8"
 
 echo ""
 echo -e "${BLUE}[1/3] LTX-2.3 video generation model (MLX int8)${NC}"
 echo -e "  Model: ${LTX_MODEL}"
-echo -e "  Size:  ~28GB (pre-converted MLX, int8 quantized)"
+echo -e "  Size:  ~88GB (pre-converted MLX, int8 quantized)"
 
 if [ -d "$LTX_CACHE_DIR" ] && [ -f "$LTX_CACHE_DIR/refs/main" ]; then
     echo -e "${GREEN}✓ Already downloaded${NC}"
@@ -60,14 +60,14 @@ else
     echo -e "${GREEN}✓ LTX-2.3 MLX model downloaded${NC}"
 fi
 
-# 4. Download Gemma 3 12B IT 4-bit (text encoder for video generation, ~6GB)
+# 4. Download Gemma 3 12B IT 4-bit (text encoder for video generation, ~8GB)
 GEMMA_MODEL="mlx-community/gemma-3-12b-it-4bit"
 GEMMA_CACHE_DIR="$HF_CACHE/models--mlx-community--gemma-3-12b-it-4bit"
 
 echo ""
 echo -e "${BLUE}[2/3] Gemma 3 12B IT (4-bit) text encoder${NC}"
 echo -e "  Model: ${GEMMA_MODEL}"
-echo -e "  Size:  ~6GB"
+echo -e "  Size:  ~8GB"
 
 if [ -d "$GEMMA_CACHE_DIR" ] && [ -f "$GEMMA_CACHE_DIR/refs/main" ]; then
     echo -e "${GREEN}✓ Already downloaded${NC}"

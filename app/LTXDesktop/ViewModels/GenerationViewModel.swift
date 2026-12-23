@@ -31,6 +31,8 @@ class GenerationViewModel: ObservableObject {
     @Published var isGenerating = false
     @Published var progress: Double = 0
     @Published var errorMessage: String?
+    /// Models the last request needs and that are not on this Mac: the view asks before downloading.
+    @Published var missingModels: MissingModels?
     @Published var outputVideoURL: URL?
     @Published var progressiveFrame: NSImage?
     @Published var sourceImagePath: String?
@@ -355,11 +357,24 @@ class GenerationViewModel: ObservableObject {
 
         } catch {
             if isActiveJob {
-                errorMessage = error.localizedDescription
                 isGenerating = false
                 statusMessage = nil
             }
+            // Also for a queued request: it was refused, so staying silent would lose it.
+            if !askToDownload(for: error), isActiveJob {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+
+    /// Opens the download confirmation when `error` is about missing models.
+    /// Returns false for any other error, and when everything missing is already downloading.
+    private func askToDownload(for error: Error) -> Bool {
+        guard case BackendError.modelsMissing(let missing) = error, !missing.toDownload.isEmpty else {
+            return false
+        }
+        missingModels = missing
+        return true
     }
 
     // MARK: - Track Active Job via WebSocket
@@ -423,7 +438,9 @@ class GenerationViewModel: ObservableObject {
             let response = try await service.enhancePrompt(prompt: prompt, isI2V: sourceImagePath != nil)
             prompt = response.enhanced
         } catch {
-            errorMessage = "Enhance failed: \(error.localizedDescription)"
+            if !askToDownload(for: error) {
+                errorMessage = "Enhance failed: \(error.localizedDescription)"
+            }
         }
     }
 

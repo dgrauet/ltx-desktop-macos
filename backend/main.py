@@ -37,8 +37,19 @@ from engine.mlx_runner import (
     run_prompt_enhance,
 )
 from engine import local_models
-from engine.model_download_manager import ModelDownloadManager, resolve_ic_lora_path
-from engine.model_family import FAMILY_25, capabilities, detect_family, family_from_repo_name
+from engine.model_download_manager import (
+    TEXT_ENCODER_ID,
+    ModelDownloadManager,
+    free_disk_gb,
+    resolve_ic_lora_path,
+)
+from engine.model_family import (
+    FAMILY_23,
+    FAMILY_25,
+    capabilities,
+    detect_family,
+    family_from_repo_name,
+)
 from engine.model_manager import ModelManager
 from engine.pipelines.audio_to_video import AudioToVideoPipeline
 from engine.pipelines.extend import ExtendPipeline
@@ -891,13 +902,61 @@ def _system_ram_gb() -> float:
 def _current_video_model() -> str | None:
     """The user's model if it is on disk, else one that is (the default first), else None.
 
-    Without this, a missing model would be downloaded in full when a generation starts. The user's
-    choice is kept, so a pack on an external drive is used again once the drive is back.
+    The user's choice is kept, so a pack on an external drive is used again once the drive is back.
+    A model still being downloaded is skipped: its transformer can be there before the other files.
     """
     candidates = [
         selected_video_model, DEFAULT_MODEL_REPO, *model_download_manager.video_model_repos(),
     ]
-    return next((repo for repo in candidates if repo and is_model_on_disk(repo)), None)
+    incomplete = model_download_manager.downloading_repos()
+    return next(
+        (r for r in candidates if r and r not in incomplete and is_model_on_disk(r)), None
+    )
+
+
+def _require_models(*, video: bool = True) -> None:
+    """428 listing the models a request needs and that are not on this Mac.
+
+    The library downloads what it misses, without asking: about 95 GB for a first generation. The
+    app shows this list with its size, and starts the downloads only if the user agrees.
+
+    Args:
+        video: False for prompt enhancement, which only runs the text encoder.
+    """
+    downloading = model_download_manager.downloading_ids()
+    models = model_download_manager.list_models(measure=False)
+    missing = []
+    if video and _current_video_model() is None:
+        videos = [m for m in models if m["model_type"] == "video_generator"]
+        missing.append(next(
+            (m for m in videos if m["id"] in downloading),
+            next(m for m in videos if m["hf_repo"] == DEFAULT_MODEL_REPO),
+        ))
+    if not video or _selected_family() == FAMILY_23:
+        encoder = next(m for m in models if m["id"] == TEXT_ENCODER_ID)
+        if not encoder["downloaded"] or encoder["id"] in downloading:
+            missing.append(encoder)
+    if not missing:
+        return
+
+    names = " and ".join(m["name"] for m in missing)
+    if all(m["id"] in downloading for m in missing):
+        message = f"Still downloading {names}. Try again when it is finished."
+    else:
+        total = sum(m["size_gb"] for m in missing if m["id"] not in downloading)
+        message = f"Not on this Mac yet: {names} ({total:.1f} GB). Download in Settings > Models."
+    raise HTTPException(status_code=428, detail={
+        "code": "models_missing",
+        "message": message,
+        "free_gb": free_disk_gb(),
+        "models": [
+            {
+                "id": m["id"], "name": m["name"], "size_gb": m["size_gb"],
+                "model_type": m["model_type"], "downloading": m["id"] in downloading,
+            }
+            for m in missing
+        ],
+    })
 
 
 def _selected_family() -> str:
@@ -967,6 +1026,7 @@ async def generate_t2v(req: T2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -999,6 +1059,7 @@ async def generate_i2v(req: I2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1189,6 +1250,7 @@ async def generate_a2v(req: A2VRequest, priority: str = "normal"):
     """
     _check_queue_paused()
     _check_training_lock()
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1276,6 +1338,7 @@ async def generate_ic_lora(req: ICLoraRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _require_capability("ic_lora", "IC-LoRA control")
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1350,6 +1413,7 @@ async def _run_ic_lora(job_id: str, req: ICLoraRequest) -> None:
 async def generate_retake(req: RetakeRequest, priority: str = "normal"):
     """Submit a retake (segment regeneration) job to the queue."""
     _check_training_lock()
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1374,6 +1438,7 @@ async def generate_retake(req: RetakeRequest, priority: str = "normal"):
 async def generate_extend(req: ExtendRequest, priority: str = "normal"):
     """Submit a video extension job to the queue."""
     _check_training_lock()
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1520,6 +1585,7 @@ async def _run_extend(job_id: str, req: ExtendRequest) -> None:
 @app.post("/api/v1/prompt/enhance")
 async def enhance_prompt(req: EnhanceRequest):
     """Enhance a prompt using Gemma 3 12B via subprocess."""
+    _require_models(video=False)
     try:
         enhanced = await run_prompt_enhance(
             prompt=req.prompt,
@@ -2277,6 +2343,7 @@ async def training_preflight(req: TrainingPreflightRequest):
     from engine.training import protocol as _proto
 
     _require_capability("training", "LoRA training")
+    _require_models()
     dataset_id = _safe_dataset_id(req.dataset_id)
 
     if not _tl.try_acquire("training"):
@@ -2377,6 +2444,7 @@ async def create_training_run(req: TrainingRunRequest):
     import datetime
 
     _require_capability("training", "LoRA training")
+    _require_models()
     dataset_id = _safe_dataset_id(req.dataset_id)
     run_id = str(uuid.uuid4())
     job_id = str(uuid.uuid4())[:8]
