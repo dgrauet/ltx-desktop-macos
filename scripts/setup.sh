@@ -16,13 +16,13 @@ echo -e "${BLUE}║   LTX Desktop macOS — Environment Setup  ║${NC}"
 echo -e "${BLUE}╚══════════════════════════════════════════╝${NC}"
 echo ""
 
-# 1. Check macOS version >= 14.0 (Sonoma)
+# 1. Check macOS version >= 26.0 (Tahoe)
 echo -e "${BLUE}Checking macOS version...${NC}"
 MACOS_VERSION=$(sw_vers -productVersion)
 MACOS_MAJOR=$(echo "$MACOS_VERSION" | cut -d. -f1)
-if [ "$MACOS_MAJOR" -lt 14 ]; then
-    echo -e "${RED}✗ macOS $MACOS_VERSION detected. Minimum required: macOS 14.0 (Sonoma).${NC}"
-    echo -e "${RED}  MLX requires macOS 14.0+. Please update your system.${NC}"
+if [ "$MACOS_MAJOR" -lt 26 ]; then
+    echo -e "${RED}✗ macOS $MACOS_VERSION detected. Minimum required: macOS 26.0 (Tahoe).${NC}"
+    echo -e "${RED}  The app is built for macOS 26.0+. Please update your system.${NC}"
     exit 1
 fi
 echo -e "${GREEN}✓ macOS $MACOS_VERSION${NC}"

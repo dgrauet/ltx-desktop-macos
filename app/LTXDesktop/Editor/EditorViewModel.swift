@@ -423,16 +423,7 @@ final class EditorViewModel: ObservableObject {
                 try FileManager.default.removeItem(at: url)
             }
             let fileType: AVFileType = url.pathExtension.lowercased() == "mov" ? .mov : .mp4
-            if #available(macOS 15, *) {
-                try await session.export(to: url, as: fileType)
-            } else {
-                session.outputURL = url
-                session.outputFileType = fileType
-                await session.export()
-                if session.status != .completed {
-                    throw session.error ?? CocoaError(.fileWriteUnknown)
-                }
-            }
+            try await session.export(to: url, as: fileType)
         } catch {
             errorMessage = "Export failed: \(error.localizedDescription)"
         }

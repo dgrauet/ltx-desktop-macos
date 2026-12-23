@@ -14,7 +14,7 @@ Must be idempotent (safe to re-run). Checks and installs:
 #!/bin/bash
 set -e
 
-# 1. Check macOS version (>= 14.0 Sonoma)
+# 1. Check macOS version (>= 26.0 Tahoe)
 # 2. Check/install Homebrew
 # 3. Check/install Python 3.12+ via brew
 # 4. Check/install uv (Python package manager)

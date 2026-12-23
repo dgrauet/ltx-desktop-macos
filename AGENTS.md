@@ -205,7 +205,7 @@ Example:
 - Dependencies: see `backend/pyproject.toml`
 
 ### Swift (frontend)
-- SwiftUI (not UIKit), MVVM, Swift 5.9+, macOS 14.0+ (Sonoma min)
+- SwiftUI (not UIKit), MVVM, Swift 5.9+, macOS 26.0+ (the bundled ffmpeg and MLX are built for it)
 - Combine for reactive flow, async/await for backend communication
 
 ### General
