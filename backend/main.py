@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 import dataset_store
 import history_store
 import model_selection
+import models_folder
 import preset_manager
 import training_store
 from engine.lora_manager import LoRAManager
@@ -100,6 +101,7 @@ async def lifespan(app: FastAPI):
     """Startup: load model stub, warm up, seed history, start queue. Shutdown: unload."""
     global selected_video_model
     log.info("Starting LTX Desktop backend...")
+    models_folder.apply(models_folder.load())
     selected_video_model = model_selection.load()
     model_manager.load_model("default")  # Stub — actual model resolved at generation time
     aggressive_cleanup()
@@ -678,6 +680,9 @@ class ModelListResponse(BaseModel):
     models: list[ModelInfoResponse]
     total_disk_gb: float
     selected_video_model: str | None = None
+    models_folder: str
+    models_folder_available: bool  # False: its drive is not connected
+    models_folder_is_default: bool
 
 
 class ModelDownloadRequest(BaseModel):
@@ -720,7 +725,39 @@ async def list_models():
         models=[ModelInfoResponse(**m) for m in models],
         total_disk_gb=round(model_download_manager.total_disk_gb(), 2),
         selected_video_model=_current_video_model(),
+        models_folder=str(models_folder.current()),
+        models_folder_available=models_folder.is_available(),
+        models_folder_is_default=models_folder.current() == models_folder.DEFAULT,
     )
+
+
+class ModelsFolderRequest(BaseModel):
+    """Folder that holds the models; null for the default HuggingFace cache."""
+
+    path: str | None = Field(default=None, min_length=1)
+
+
+@app.put("/api/v1/models/folder")
+async def set_models_folder(req: ModelsFolderRequest):
+    """Store and look for models in another folder. Models already downloaded are not moved."""
+    _check_training_lock()
+    if model_download_manager.downloading_ids():
+        raise HTTPException(status_code=409, detail="Wait for the current download to finish.")
+    try:
+        models_folder.choose(req.path)
+    except (ValueError, OSError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    log.info("Models folder: %s", models_folder.current())
+    return {"success": True, "models_folder": str(models_folder.current())}
+
+
+def _check_models_folder() -> None:
+    """409 when the chosen folder is missing, before anything is downloaded."""
+    if not models_folder.is_available():
+        raise HTTPException(status_code=409, detail=(
+            f"The models folder {models_folder.current()} is not available. Reconnect its drive, "
+            "or choose another folder in Settings > Models."
+        ))
 
 
 class ModelSelectRequest(BaseModel):
@@ -792,6 +829,7 @@ async def download_model(req: ModelDownloadRequest):
         raise HTTPException(
             status_code=400, detail=f"Model already downloaded: {req.model_id}"
         )
+    _check_models_folder()
 
     download_id = str(uuid.uuid4())[:8]
     model_download_manager.start_download(download_id, req.model_id)
@@ -937,6 +975,7 @@ def _require_models(*, video: bool = True) -> None:
             missing.append(encoder)
     if not missing:
         return
+    _check_models_folder()
 
     names = " and ".join(m["name"] for m in missing)
     if all(m["id"] in downloading for m in missing):

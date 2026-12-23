@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
-from engine import local_models, model_download_manager
+from engine import local_models
 from engine.model_download_manager import ModelDownloadManager
 
 REPO = "dgrauet/ltx-2.3-mlx-q4"
@@ -35,7 +35,7 @@ def snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         return str(path) if repo_id == REPO and path.exists() else None
 
     monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lookup)
-    monkeypatch.setattr(model_download_manager, "_HF_CACHE", tmp_path / "hf")
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path / "hf"))
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "home" / "local_models.json")
     monkeypatch.setattr(main.history_store, "seed_from_existing_files", lambda: 0)
     (snapshot / "config.json").write_text("{}")

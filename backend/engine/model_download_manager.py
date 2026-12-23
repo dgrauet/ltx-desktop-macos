@@ -13,13 +13,12 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from huggingface_hub import constants
+
 from engine import local_models
 from engine.model_family import FAMILY_23, FAMILY_25, capabilities, detect_family
 
 log = logging.getLogger(__name__)
-
-# HuggingFace cache root
-_HF_CACHE = Path.home() / ".cache" / "huggingface" / "hub"
 
 # Text encoder of the LTX-2.3 models, and prompt enhancer of every model
 TEXT_ENCODER_ID = "gemma-3-12b-it-4bit"
@@ -34,7 +33,6 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "size_gb": 87.5,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q8",
-        "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx-q8",
         "check_file": "transformer-distilled.safetensors",
        "family": FAMILY_23,
     },
@@ -45,7 +43,6 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "size_gb": 59.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q4",
-        "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx-q4",
         "check_file": "transformer-distilled.safetensors",
        "family": FAMILY_23,
     },
@@ -56,7 +53,6 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "size_gb": 139.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx",
-        "check_path": _HF_CACHE / "models--dgrauet--ltx-2.3-mlx",
         "check_file": "transformer-distilled.safetensors",
        "family": FAMILY_23,
     },
@@ -235,9 +231,15 @@ def _dir_size_gb(*paths: Path) -> float:
     return sum(sizes.values()) / 1e9
 
 
+def _ignore_already_deleted(function: Any, path: str, error: BaseException) -> None:
+    """On exFAT drives, deleting a file also deletes its ``._`` companion, listed before."""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
 def _repo_cache_dir(repo: str) -> Path:
-    """Folder of a HF repo in the cache."""
-    return _HF_CACHE / ("models--" + repo.replace("/", "--"))
+    """Folder of a HF repo in the models folder, which can change while the app runs."""
+    return Path(constants.HF_HUB_CACHE) / ("models--" + repo.replace("/", "--"))
 
 
 def _is_downloaded(model_def: dict[str, Any]) -> bool:
@@ -291,10 +293,8 @@ def resolve_ic_lora_path(model_id: str | None = None) -> str | None:
 
 
 def free_disk_gb() -> float:
-    """Free space, in decimal GB, on the volume that holds the HuggingFace cache."""
-    from huggingface_hub.constants import HF_HUB_CACHE
-
-    path = Path(HF_HUB_CACHE)
+    """Free space, in decimal GB, on the volume that holds the models."""
+    path = Path(constants.HF_HUB_CACHE)
     while not path.exists() and path != path.parent:
         path = path.parent
     return round(shutil.disk_usage(path).free / 1e9, 1)
@@ -367,8 +367,7 @@ class ModelDownloadManager:
             downloaded = _is_downloaded(m)
             actual_size = m["size_gb"]
             if downloaded and measure:
-                cache_dir = _HF_CACHE / ("models--" + m["hf_repo"].replace("/", "--"))
-                disk_size = _dir_size_gb(cache_dir)
+                disk_size = _dir_size_gb(_repo_cache_dir(m["hf_repo"]))
                 if disk_size > 0.1:
                     actual_size = round(disk_size, 2)
             result.append(_public_entry(m, downloaded=downloaded, size_gb=actual_size))
@@ -549,6 +548,6 @@ class ModelDownloadManager:
             raise FileNotFoundError(f"Model not found on disk: {model_id}")
 
         freed = _dir_size_gb(check_path)
-        shutil.rmtree(check_path)
+        shutil.rmtree(check_path, onexc=_ignore_already_deleted)
         log.info("Deleted model %s at %s, freed %.2f GB", model_id, check_path, freed)
         return freed

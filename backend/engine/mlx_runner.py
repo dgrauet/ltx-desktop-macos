@@ -34,7 +34,6 @@ _REPO_ALIASES = {
     "dgrauet/ltx-2.3-mlx": "dgrauet/ltx-2.3-mlx-distilled",
 }
 
-_HF_CACHE = Path.home() / ".cache" / "huggingface" / "hub"
 
 # Stderr line patterns (must match generate_v23.py output)
 _STAGE_RE = re.compile(r"^STAGE:(\d+):STEP:(\d+):(\d+)")
@@ -143,8 +142,9 @@ def get_model_repo(repo_id: str | None = None) -> tuple[str, bool]:
     """
     target_repo = repo_id or DEFAULT_MODEL_REPO
 
-    # Registered local pack (absolute directory path) — use as-is
-    if Path(target_repo).is_dir():
+    # Registered local pack (absolute directory path): use as-is, even when its drive is not
+    # connected, because the Hub functions raise on a path.
+    if Path(target_repo).is_absolute():
         return target_repo, _is_quantized_model(Path(target_repo))
 
     model_path = _resolve_hf_model(target_repo)

@@ -8,6 +8,9 @@ class ModelsViewModel: ObservableObject {
     @Published var models: [ModelInfo] = []
     @Published var totalDiskGb: Double = 0.0
     @Published var selectedVideoModel: String? // HF repo ID
+    @Published var modelsFolder: String = ""
+    @Published var modelsFolderAvailable: Bool = true
+    @Published var modelsFolderIsDefault: Bool = true
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
 
@@ -35,6 +38,9 @@ class ModelsViewModel: ObservableObject {
                 self.models = response.models
                 self.totalDiskGb = response.totalDiskGb
                 self.selectedVideoModel = response.selectedVideoModel
+                self.modelsFolder = response.modelsFolder
+                self.modelsFolderAvailable = response.modelsFolderAvailable
+                self.modelsFolderIsDefault = response.modelsFolderIsDefault
             } catch {
                 self.errorMessage = "Failed to load models: \(error.localizedDescription)"
             }
@@ -72,6 +78,19 @@ class ModelsViewModel: ObservableObject {
                 self.loadModels(service: service)
             } catch {
                 self.errorMessage = "Failed to delete model: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Store and look for models in another folder; nil goes back to the default one.
+    func setModelsFolder(_ path: String?, service: BackendService) {
+        errorMessage = nil
+        Task {
+            do {
+                try await service.setModelsFolder(path)
+                self.loadModels(service: service)
+            } catch {
+                self.errorMessage = "Could not change the models folder: \(error.localizedDescription)"
             }
         }
     }

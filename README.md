@@ -108,7 +108,7 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 - **Two-stage upscale**: generate at half resolution, neural 2x upscale (single safetensors file from Lightricks/LTX-2.3)
 - **Batch generation queue**: priority-based job queue with cancel support
 - **History view**: video archive with thumbnails, metadata, and delete
-- **Model management**: download/delete models from Settings, disk usage tracking
+- **Model management**: download/delete models from Settings, disk usage tracking, models folder on another drive
 - **Memory monitor**: real-time Metal memory stats with color-coded warnings
 - **Streaming VAE decode**: frames decoded one-by-one into ffmpeg pipe (never all in RAM)
 - **Export**: MP4 with H.264 encoding + AAC audio

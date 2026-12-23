@@ -26,6 +26,7 @@ Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local infe
 - q8 transformer ≈ 19 GB → **low-RAM streaming forced on Macs < 64 GB** (`_apply_family_rules`). Verified 32 GB: q4 distilled 768×512×25 in ~2 min.
 - HF repos `dgrauet/ltx-2.5-mlx-q8` (~75 GB) / `-q4` (~47 GB) are **gated** (token + licence). Existing packs can be registered as **local models** (`POST /api/v1/models/local`, stored in `~/.ltx-desktop/local_models.json`; never deleted from disk).
 - The model picked in Settings is saved in `~/.ltx-desktop/selected_model.json`. Read it through `main._current_video_model()`: when it is missing from disk, another model on disk is used instead of downloading the default q8.
+- Models are stored in the HF cache, or in the folder picked in Settings (`backend/models_folder.py`, `PUT /api/v1/models/folder`, saved in `~/.ltx-desktop/models_folder.json`). Read the location from `huggingface_hub.constants.HF_HUB_CACHE` at each call, never from a hardcoded `~/.cache/huggingface`: it changes while the app runs.
 - **Never download without the user's agreement.** The library downloads any repo ID it is given, so every route that runs a model calls `main._require_models()`: 428 with the missing models, their size and the free space, which the app turns into a confirmation. `size_gb` in the catalog is the whole repo (q8 87.5 GB, q4 59.7 GB), not the one transformer in use.
 
 ### MLX on Apple Silicon

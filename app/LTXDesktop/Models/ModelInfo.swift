@@ -69,12 +69,24 @@ struct ModelListResponse: Codable {
     let models: [ModelInfo]
     let totalDiskGb: Double
     let selectedVideoModel: String?
+    let modelsFolder: String
+    /// False when the chosen folder is missing: its drive is not connected.
+    let modelsFolderAvailable: Bool
+    let modelsFolderIsDefault: Bool
 
     enum CodingKeys: String, CodingKey {
         case models
         case totalDiskGb = "total_disk_gb"
         case selectedVideoModel = "selected_video_model"
+        case modelsFolder = "models_folder"
+        case modelsFolderAvailable = "models_folder_available"
+        case modelsFolderIsDefault = "models_folder_is_default"
     }
+}
+
+/// Folder that holds the models; nil for the default Hugging Face cache.
+struct ModelsFolderRequest: Encodable {
+    let path: String?
 }
 
 struct ModelSelectRequest: Encodable {

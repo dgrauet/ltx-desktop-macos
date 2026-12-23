@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import main
 import model_selection
-from engine import local_models, mlx_runner, model_download_manager
+from engine import local_models, mlx_runner
 from job_queue import JobQueue
 
 Q8 = "dgrauet/ltx-2.3-mlx-q8"
@@ -34,7 +34,7 @@ def cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> set[str]:
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "home" / "local_models.json")
     monkeypatch.setattr(mlx_runner, "try_to_load_from_cache", lookup)
     monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lookup)
-    monkeypatch.setattr(model_download_manager, "_HF_CACHE", tmp_path / "hf")
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path / "hf"))
     monkeypatch.setattr(main.history_store, "seed_from_existing_files", lambda: 0)
     _forget_process_state(monkeypatch)
     return repos

@@ -18,24 +18,56 @@ log = logging.getLogger(__name__)
 
 REGISTRY_PATH = Path.home() / ".ltx-desktop" / "local_models.json"
 
-_TRANSFORMER_FILES = (
-    "transformer-distilled.safetensors",
-    "transformer-dev.safetensors",
-    "transformer.safetensors",
-)
 _CONFIG_FILES = ("embedded_config.json", "config.json")
 
 
+def _is_pack(directory: Path) -> bool:
+    return any((directory / f).is_file() for f in _CONFIG_FILES) and any(
+        f.is_file() for f in directory.glob("transformer*.safetensors")
+    )
+
+
+def _snapshots(directory: Path) -> list[Path]:
+    """Revisions of a model folder of the HF cache (``models--org--name``), current one first."""
+    repo = directory.parent if directory.name == "snapshots" else directory
+    try:
+        current = (repo / "refs" / "main").read_text().strip()
+    except OSError:
+        current = ""
+    found = [d for d in (repo / "snapshots").glob("*") if d.is_dir()]
+    return sorted(found, key=lambda d: (d.name == current, d.stat().st_mtime), reverse=True)
+
+
 def validate_pack(path: str | Path) -> Path:
-    """Return the resolved pack directory, or raise ValueError explaining what is missing."""
+    """Return the pack directory in a folder, or raise ValueError explaining what is missing.
+
+    In the HF cache the files are in ``models--org--name/snapshots/<commit>``: any of these three
+    levels is accepted.
+    """
     directory = Path(path).expanduser().resolve()
     if not directory.is_dir():
         raise ValueError(f"Not a directory: {directory}")
-    if not any((directory / f).is_file() for f in _CONFIG_FILES):
-        raise ValueError(f"No embedded_config.json / config.json in {directory}")
-    if not any((directory / f).is_file() for f in _TRANSFORMER_FILES):
-        raise ValueError(f"No transformer-*.safetensors in {directory}")
-    return directory
+    for candidate in (directory, *_snapshots(directory)):
+        if _is_pack(candidate):
+            return candidate
+    if any(directory.glob("models--*")) or any(directory.glob("hub/models--*")):
+        raise ValueError(
+            f"{directory} holds several models. Pick one of its models--* folders, or choose this "
+            "folder as the Models Folder to use them all."
+        )
+    raise ValueError(
+        f"No LTX model for MLX in {directory}. The folder must contain embedded_config.json (or "
+        "config.json) and transformer-*.safetensors. The original Lightricks and ComfyUI files do "
+        "not work in this app."
+    )
+
+
+def _pack_name(directory: Path) -> str:
+    """Folder name, or the model name for a revision of the HF cache (named after a commit)."""
+    repo = directory.parent.parent.name
+    if directory.parent.name == "snapshots" and repo.startswith("models--"):
+        return repo.split("--")[-1]
+    return directory.name
 
 
 def _slug(name: str) -> str:
@@ -72,12 +104,13 @@ def register(path: str | Path, name: str | None = None) -> dict[str, Any]:
     for entry in entries:
         if entry["path"] == str(directory):
             return entry
-    base = f"local-{_slug(directory.name)}"
+    default_name = _pack_name(directory)
+    base = f"local-{_slug(default_name)}"
     taken = {e["id"] for e in entries}
     model_id, n = base, 2
     while model_id in taken:
         model_id, n = f"{base}-{n}", n + 1
-    entry = {"id": model_id, "name": name or directory.name, "path": str(directory)}
+    entry = {"id": model_id, "name": name or default_name, "path": str(directory)}
     entries.append(entry)
     _save(entries)
     return entry
