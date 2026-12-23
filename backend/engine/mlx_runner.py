@@ -17,7 +17,8 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from huggingface_hub import try_to_load_from_cache
+from engine import model_files
+
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,6 @@ _REPO_ALIASES = {
     "dgrauet/ltx-2.3-mlx": "dgrauet/ltx-2.3-mlx-distilled",
 }
 
-_HF_CACHE = Path.home() / ".cache" / "huggingface" / "hub"
 
 # Stderr line patterns (must match generate_v23.py output)
 _STAGE_RE = re.compile(r"^STAGE:(\d+):STEP:(\d+):(\d+)")
@@ -143,8 +143,9 @@ def get_model_repo(repo_id: str | None = None) -> tuple[str, bool]:
     """
     target_repo = repo_id or DEFAULT_MODEL_REPO
 
-    # Registered local pack (absolute directory path) — use as-is
-    if Path(target_repo).is_dir():
+    # Registered local pack (absolute directory path): use as-is, even when its drive is not
+    # connected, because the Hub functions raise on a path.
+    if Path(target_repo).is_absolute():
         return target_repo, _is_quantized_model(Path(target_repo))
 
     model_path = _resolve_hf_model(target_repo)
@@ -168,16 +169,13 @@ def _resolve_hf_model(repo_id: str) -> str | None:
     Tries the given repo_id first, then falls back to old aliases
     (for models cached before the repo rename).
     """
-    candidates = [repo_id]
+    snapshot = model_files.cached_snapshot(repo_id)
+    if snapshot is not None and not model_files.missing_files(repo_id):
+        return str(snapshot)
     if repo_id in _REPO_ALIASES:
-        candidates.append(_REPO_ALIASES[repo_id])
-
-    for candidate in candidates:
-        for check_file in ("transformer-distilled.safetensors", "transformer-dev.safetensors",
-                           "transformer.safetensors"):
-            result = try_to_load_from_cache(candidate, check_file)
-            if result and isinstance(result, str):
-                return str(Path(result).parent)
+        snapshot = model_files.cached_snapshot(_REPO_ALIASES[repo_id])
+        if snapshot is not None and any(snapshot.glob("transformer*.safetensors")):
+            return str(snapshot)
     return None
 
 
@@ -280,6 +278,10 @@ async def run_mlx_generation(
     """
     python_bin = venv_python or get_venv_python()
     model_repo, _ = get_model_repo(model_repo_id)
+    if not Path(model_repo).is_dir():
+        # Given a repo ID, the library would download the whole repo without asking. The API refuses
+        # such a request first; this covers a model deleted while its job was waiting in the queue.
+        raise RuntimeError(f"{model_repo} is not on this Mac. Download it in Settings > Models.")
     backend_dir = str(Path(__file__).resolve().parent.parent)
 
     # Build command

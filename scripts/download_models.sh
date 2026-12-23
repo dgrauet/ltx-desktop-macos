@@ -18,8 +18,8 @@ HF_CACHE="${HF_HOME:-$HOME/.cache/huggingface}/hub"
 # 1. Check disk space
 echo -e "${BLUE}Checking disk space...${NC}"
 AVAILABLE_GB=$(df -g "$HOME" | tail -1 | awk '{print $4}')
-if [ "$AVAILABLE_GB" -lt 50 ]; then
-    echo -e "${YELLOW}⚠ Only ${AVAILABLE_GB}GB free. Models require ~50GB total.${NC}"
+if [ "$AVAILABLE_GB" -lt 45 ]; then
+    echo -e "${YELLOW}⚠ Only ${AVAILABLE_GB}GB free. Models require ~40GB total.${NC}"
     echo -e "${YELLOW}  Proceeding anyway — downloads can be resumed if interrupted.${NC}"
 else
     echo -e "${GREEN}✓ ${AVAILABLE_GB}GB available${NC}"
@@ -43,31 +43,38 @@ else
     echo -e "${GREEN}✓ huggingface-cli installed${NC}"
 fi
 
-# 3. Download LTX-2.3 pre-converted MLX model (int8 quantized, ~28GB)
+# 3. Download LTX-2.3 pre-converted MLX model (int8 quantized, ~30GB)
 LTX_MODEL="dgrauet/ltx-2.3-mlx-q8"
 LTX_CACHE_DIR="$HF_CACHE/models--dgrauet--ltx-2.3-mlx-q8"
+# Base files of backend/engine/model_files.py: the repo also holds two more transformers and two LoRAs
+LTX_FILES=(
+    transformer-distilled-1.1.safetensors connector.safetensors spatial_upscaler_x2_v1_1.safetensors
+    vae_decoder.safetensors vae_encoder.safetensors vocoder.safetensors audio_vae.safetensors
+    config.json embedded_config.json quantize_config.json split_model.json
+    spatial_upscaler_x2_v1_1_config.json LICENSE README.md
+)
 
 echo ""
 echo -e "${BLUE}[1/3] LTX-2.3 video generation model (MLX int8)${NC}"
 echo -e "  Model: ${LTX_MODEL}"
-echo -e "  Size:  ~28GB (pre-converted MLX, int8 quantized)"
+echo -e "  Size:  ~30GB (pre-converted MLX, int8 quantized). The app downloads the files of the dev pipelines when you use them."
 
 if [ -d "$LTX_CACHE_DIR" ] && [ -f "$LTX_CACHE_DIR/refs/main" ]; then
     echo -e "${GREEN}✓ Already downloaded${NC}"
 else
     echo -e "${YELLOW}  Downloading (this may take a while)...${NC}"
-    $HF_CLI download "$LTX_MODEL"
+    $HF_CLI download "$LTX_MODEL" "${LTX_FILES[@]}"
     echo -e "${GREEN}✓ LTX-2.3 MLX model downloaded${NC}"
 fi
 
-# 4. Download Gemma 3 12B IT 4-bit (text encoder for video generation, ~6GB)
+# 4. Download Gemma 3 12B IT 4-bit (text encoder for video generation, ~8GB)
 GEMMA_MODEL="mlx-community/gemma-3-12b-it-4bit"
 GEMMA_CACHE_DIR="$HF_CACHE/models--mlx-community--gemma-3-12b-it-4bit"
 
 echo ""
 echo -e "${BLUE}[2/3] Gemma 3 12B IT (4-bit) text encoder${NC}"
 echo -e "  Model: ${GEMMA_MODEL}"
-echo -e "  Size:  ~6GB"
+echo -e "  Size:  ~8GB"
 
 if [ -d "$GEMMA_CACHE_DIR" ] && [ -f "$GEMMA_CACHE_DIR/refs/main" ]; then
     echo -e "${GREEN}✓ Already downloaded${NC}"

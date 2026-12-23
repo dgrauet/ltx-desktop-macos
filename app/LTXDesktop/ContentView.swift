@@ -7,6 +7,8 @@ struct ContentView: View {
     @StateObject private var generationVM = GenerationViewModel()
     @StateObject private var trainingVM = TrainingViewModel()
     @StateObject private var editorVM = EditorViewModel()
+    /// Shared, so that a download started from any tab stays tracked when the tab changes.
+    @StateObject private var modelsVM = ModelsViewModel()
 
     enum Tab: String, CaseIterable {
         case generation = "Generation"
@@ -51,7 +53,10 @@ struct ContentView: View {
                     } else {
                         switch selectedTab {
                         case .generation:
-                            GenerationView(onSendToEditor: { selectedTab = .editor })
+                            GenerationView(
+                                onSendToEditor: { selectedTab = .editor },
+                                onChooseModel: { selectedTab = .settings }
+                            )
                         case .editor:
                             EditorView()
                         case .queue:
@@ -101,6 +106,7 @@ struct ContentView: View {
         .environmentObject(generationVM)
         .environmentObject(trainingVM)
         .environmentObject(editorVM)
+        .environmentObject(modelsVM)
     }
 
     private var trainingBetaBanner: some View {

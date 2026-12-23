@@ -30,8 +30,11 @@ struct GenerationView: View {
     @EnvironmentObject var backendService: BackendService
     @EnvironmentObject var vm: GenerationViewModel
     @EnvironmentObject var editor: EditorViewModel
+    @EnvironmentObject var modelsVM: ModelsViewModel
     /// Called after the result is added to the editor (switches to the Editor tab).
     var onSendToEditor: () -> Void = {}
+    /// Opens the model list, to pick another model than the default one.
+    var onChooseModel: () -> Void = {}
     @AppStorage("promptEnhanceEnabled") private var enhanceEnabled: Bool = true
     @State private var player: AVPlayer?
     @State private var showQueuePopover = false
@@ -66,7 +69,13 @@ struct GenerationView: View {
             await vm.loadPresets(service: backendService)
             await vm.fetchLoRAs(service: backendService)
             await vm.loadModelContext(service: backendService)
+            if modelsVM.models.isEmpty { modelsVM.loadModels(service: backendService) }
         }
+        .onChange(of: modelsVM.selectedVideoModel) {
+            // A download just finished: show the options of the model that is now used.
+            Task { await vm.loadModelContext(service: backendService) }
+        }
+        .downloadConfirmation($vm.missingModels, onChooseModel: onChooseModel)
         .alert("Save Preset", isPresented: $showSavePresetAlert) {
             TextField("Preset name", text: $newPresetName)
             Button("Save") {
@@ -518,6 +527,8 @@ struct GenerationView: View {
                         }
                     }
                 }
+
+                DownloadStatusView()
 
                 // Error
                 if let error = vm.errorMessage {

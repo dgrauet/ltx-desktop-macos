@@ -15,6 +15,7 @@ struct RetakeSheet: View {
     @State private var seed = -1
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var missingModels: MissingModels?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -145,6 +146,8 @@ struct RetakeSheet: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
+                    DownloadStatusView()
+
                     // Error
                     if let error = errorMessage {
                         HStack(spacing: 8) {
@@ -195,6 +198,7 @@ struct RetakeSheet: View {
             .padding(16)
         }
         .frame(width: 480, height: 520)
+        .downloadConfirmation($missingModels)
         .onAppear {
             endTime = videoDuration
         }
@@ -219,7 +223,11 @@ struct RetakeSheet: View {
                 let _ = try await backendService.generateRetake(request: request)
                 dismiss()
             } catch {
-                errorMessage = "Submit failed: \(error.localizedDescription)"
+                if case BackendError.modelsMissing(let missing) = error, !missing.toDownload.isEmpty {
+                    missingModels = missing
+                } else {
+                    errorMessage = "Submit failed: \(error.localizedDescription)"
+                }
                 isSubmitting = false
             }
         }

@@ -18,10 +18,18 @@ BACKEND_URL = "http://127.0.0.1:8000"
 
 @pytest.fixture(autouse=True)
 def _isolated_model_selection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Never let a test overwrite the developer's own model choice in ~/.ltx-desktop."""
+    """Never let a test read or overwrite the developer's own choices in ~/.ltx-desktop."""
     import model_selection
+    import models_folder
+    from huggingface_hub import constants
 
     monkeypatch.setattr(model_selection, "SELECTION_PATH", tmp_path / "selected_model.json")
+    monkeypatch.setattr(models_folder, "SETTING_PATH", tmp_path / "models_folder.json")
+    # An empty cache: tests see neither the developer's models nor download into them.
+    hub = tmp_path / "hub"
+    monkeypatch.setattr(models_folder, "DEFAULT", hub)
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(hub))
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
 
 
 @pytest.fixture(scope="session")

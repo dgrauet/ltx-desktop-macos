@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var backendService: BackendService
     @StateObject private var memoryVM = MemoryViewModel()
-    @StateObject private var modelsVM = ModelsViewModel()
+    @EnvironmentObject var modelsVM: ModelsViewModel
 
     // General — Prompt Enhancement
     @AppStorage("promptEnhanceEnabled") private var enhanceEnabled: Bool = true
@@ -149,15 +149,9 @@ struct SettingsView: View {
                         }
                     }
 
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
-                        Text("Models are stored in ~/.cache/huggingface/. Deleting a model frees disk space but requires re-download before next use.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Divider()
+
+                    modelsFolderSection
                 }
 
                 // MARK: - HuggingFace Access
@@ -343,7 +337,6 @@ struct SettingsView: View {
         }
         .onDisappear {
             memoryVM.stopPolling()
-            modelsVM.stopAllPolling()
         }
         .alert(
             "Delete Model",
@@ -400,6 +393,60 @@ struct SettingsView: View {
 
     // MARK: - Components
 
+    private var modelsFolderSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Models Folder")
+                .font(.headline)
+
+            HStack(spacing: 8) {
+                Text((modelsVM.modelsFolder as NSString).abbreviatingWithTildeInPath)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(modelsVM.modelsFolder)
+                Spacer()
+                if !modelsVM.modelsFolderIsDefault {
+                    Button("Use Default") {
+                        modelsVM.setModelsFolder(nil, service: backendService)
+                    }
+                }
+                Button("Choose...") {
+                    chooseModelsFolder()
+                }
+            }
+            .buttonStyle(.bordered)
+
+            if !modelsVM.modelsFolderAvailable {
+                Label(
+                    "This folder is not available. Reconnect its drive, or choose another folder.",
+                    systemImage: "externaldrive.badge.exclamationmark"
+                )
+                .font(.caption)
+                .foregroundStyle(.red)
+            }
+
+            Text("Can be on an external drive. Changing it does not move the models you already have: to keep using them, move their models--… folders to the new one. Deleting a model frees disk space but requires a new download before next use.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func chooseModelsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Use Folder"
+        panel.message = "Select the folder where models are stored and downloaded."
+
+        if panel.runModal() == .OK, let url = panel.url {
+            modelsVM.setModelsFolder(url.path, service: backendService)
+        }
+    }
+
     private func chooseOutputDirectory() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -420,7 +467,7 @@ struct SettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Add Model"
-        panel.message = "Select an LTX model pack folder (contains embedded_config.json and transformer-*.safetensors)."
+        panel.message = "Select the folder of one LTX model for MLX: a models--… folder of the Hugging Face cache, or a folder with embedded_config.json and transformer-*.safetensors."
 
         if panel.runModal() == .OK, let url = panel.url {
             modelsVM.registerLocalModel(path: url.path, service: backendService)
@@ -549,7 +596,7 @@ struct SettingsView: View {
                     }
                 } else {
                     Button {
-                        modelsVM.startDownload(modelId: model.id, service: backendService)
+                        modelsVM.startDownload(modelId: model.id, name: model.name, service: backendService)
                     } label: {
                         Label("Download", systemImage: "arrow.down.circle")
                             .font(.caption)

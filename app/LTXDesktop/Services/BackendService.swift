@@ -174,6 +174,13 @@ class BackendService: ObservableObject {
         )
     }
 
+    /// Store and look for models in another folder (nil: the default one). Nothing is moved.
+    func setModelsFolder(_ path: String?) async throws {
+        let _: ModelSelectResponse = try await post(
+            "/api/v1/models/folder", body: ModelsFolderRequest(path: path), method: "PUT"
+        )
+    }
+
     func downloadModel(modelId: String) async throws -> ModelDownloadResponse {
         return try await post(
             "/api/v1/models/download",
@@ -485,16 +492,21 @@ class BackendService: ObservableObject {
         return try decoder.decode(T.self, from: data)
     }
 
-    private func post<B: Encodable, T: Decodable>(_ path: String, body: B, timeout: TimeInterval? = nil) async throws -> T {
+    private func post<B: Encodable, T: Decodable>(
+        _ path: String, body: B, timeout: TimeInterval? = nil, method: String = "POST"
+    ) async throws -> T {
         let url = URL(string: "\(baseURL)\(path)")!
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let timeout { request.timeoutInterval = timeout }
         request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 428, let refusal = try? decoder.decode(MissingModelsResponse.self, from: data) {
+                throw BackendError.modelsMissing(refusal.detail)
+            }
             let body = String(data: data, encoding: .utf8) ?? "(no body)"
             throw BackendError.requestFailed(code, body)
         }
@@ -509,11 +521,21 @@ struct SuccessResponse: Decodable {
 
 enum BackendError: LocalizedError {
     case requestFailed(Int, String)
+    /// The request needs models that are not on this Mac; nothing was downloaded.
+    case modelsMissing(MissingModels)
 
     var errorDescription: String? {
         switch self {
-        case .requestFailed(let code, let body): return "HTTP \(code): \(body)"
+        case .modelsMissing(let missing): return missing.message
+        case .requestFailed(let code, let body):
+            return Self.detail(in: body) ?? "HTTP \(code): \(body)"
         }
+    }
+
+    /// The backend explains its refusals in a `detail` text: show it instead of the raw JSON.
+    private static func detail(in body: String) -> String? {
+        struct Refusal: Decodable { let detail: String }
+        return (try? JSONDecoder().decode(Refusal.self, from: Data(body.utf8)))?.detail
     }
 }
 

@@ -17,7 +17,7 @@ A local alternative to [Lightricks LTX Desktop](https://github.com/Lightricks/lt
 | macOS | 26 Tahoe | Latest |
 | RAM | 32 GB | 64 GB+ |
 | Chip | Apple M1 Pro | M3 Max / M4 Ultra |
-| Disk | 60 GB free | 100 GB+ free |
+| Disk | 40 GB free (int4 model) | 80 GB+ free (int8 model, every pipeline) |
 | Xcode | 26.0+ | Latest |
 | Python | 3.12+ | 3.12 |
 
@@ -55,8 +55,8 @@ bash scripts/download_models.sh
 ```
 
 This downloads:
-- `dgrauet/ltx-2.3-mlx-q8` (~28 GB) — pre-converted MLX video generation model
-- `mlx-community/gemma-3-12b-it-4bit` (~6 GB) — text encoder (also used for prompt enhancement)
+- `dgrauet/ltx-2.3-mlx-q8` (~30 GB) — pre-converted MLX video generation model, without the files of the dev pipelines
+- `mlx-community/gemma-3-12b-it-4bit` (~8 GB) — text encoder (also used for prompt enhancement)
 
 ### 4. Start the backend
 
@@ -108,7 +108,7 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 - **Two-stage upscale**: generate at half resolution, neural 2x upscale (single safetensors file from Lightricks/LTX-2.3)
 - **Batch generation queue**: priority-based job queue with cancel support
 - **History view**: video archive with thumbnails, metadata, and delete
-- **Model management**: download/delete models from Settings, disk usage tracking
+- **Model management**: download/delete models from Settings, disk usage tracking, models folder on another drive
 - **Memory monitor**: real-time Metal memory stats with color-coded warnings
 - **Streaming VAE decode**: frames decoded one-by-one into ffmpeg pipe (never all in RAM)
 - **Export**: MP4 with H.264 encoding + AAC audio
@@ -125,8 +125,8 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 
 | Model | Repo | Role | Size |
 |-------|------|------|------|
-| LTX-2.3 (int8) | `dgrauet/ltx-2.3-mlx-q8` | Video generation (transformer + VAE + audio + vocoder) | ~28 GB |
-| Gemma 3 12B IT (4-bit) | `mlx-community/gemma-3-12b-it-4bit` | Text encoder + prompt enhancement | ~6 GB |
+| LTX-2.3 (int8) | `dgrauet/ltx-2.3-mlx-q8` | Video generation (transformer + VAE + audio + vocoder) | ~30 GB, +21 GB for the dev pipelines, audio-to-video, retake and extend, +8 GB for stage 2 without low-RAM mode |
+| Gemma 3 12B IT (4-bit) | `mlx-community/gemma-3-12b-it-4bit` | Text encoder + prompt enhancement | ~8 GB |
 | LTX-2.3 Spatial Upscaler | `Lightricks/LTX-2.3` (single file) | Neural 2x upscale | ~1 GB |
 
 The pipeline uses `ltx-core-mlx` and `ltx-pipelines-mlx` for inference (conditioning, denoising loop, VAE encoding/decoding).

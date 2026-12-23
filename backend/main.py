@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 import dataset_store
 import history_store
 import model_selection
+import models_folder
 import preset_manager
 import training_store
 from engine.lora_manager import LoRAManager
@@ -36,9 +37,20 @@ from engine.mlx_runner import (
     is_model_on_disk,
     run_prompt_enhance,
 )
-from engine import local_models
-from engine.model_download_manager import ModelDownloadManager, resolve_ic_lora_path
-from engine.model_family import FAMILY_25, capabilities, detect_family, family_from_repo_name
+from engine import local_models, model_files
+from engine.model_download_manager import (
+    TEXT_ENCODER_ID,
+    ModelDownloadManager,
+    free_disk_gb,
+    resolve_ic_lora_path,
+)
+from engine.model_family import (
+    FAMILY_23,
+    FAMILY_25,
+    capabilities,
+    detect_family,
+    family_from_repo_name,
+)
 from engine.model_manager import ModelManager
 from engine.pipelines.audio_to_video import AudioToVideoPipeline
 from engine.pipelines.extend import ExtendPipeline
@@ -89,6 +101,7 @@ async def lifespan(app: FastAPI):
     """Startup: load model stub, warm up, seed history, start queue. Shutdown: unload."""
     global selected_video_model
     log.info("Starting LTX Desktop backend...")
+    models_folder.apply(models_folder.load())
     selected_video_model = model_selection.load()
     model_manager.load_model("default")  # Stub — actual model resolved at generation time
     aggressive_cleanup()
@@ -667,6 +680,9 @@ class ModelListResponse(BaseModel):
     models: list[ModelInfoResponse]
     total_disk_gb: float
     selected_video_model: str | None = None
+    models_folder: str
+    models_folder_available: bool  # False: its drive is not connected
+    models_folder_is_default: bool
 
 
 class ModelDownloadRequest(BaseModel):
@@ -705,12 +721,43 @@ class ModelDeleteResponse(BaseModel):
 async def list_models():
     """List all known models with download status, size, and selected model."""
     models = model_download_manager.list_models()
-    total = sum(m["size_gb"] for m in models if m["downloaded"])
     return ModelListResponse(
         models=[ModelInfoResponse(**m) for m in models],
-        total_disk_gb=round(total, 2),
+        total_disk_gb=round(model_download_manager.total_disk_gb(), 2),
         selected_video_model=_current_video_model(),
+        models_folder=str(models_folder.current()),
+        models_folder_available=models_folder.is_available(),
+        models_folder_is_default=models_folder.current() == models_folder.DEFAULT,
     )
+
+
+class ModelsFolderRequest(BaseModel):
+    """Folder that holds the models; null for the default HuggingFace cache."""
+
+    path: str | None = Field(default=None, min_length=1)
+
+
+@app.put("/api/v1/models/folder")
+async def set_models_folder(req: ModelsFolderRequest):
+    """Store and look for models in another folder. Models already downloaded are not moved."""
+    _check_training_lock()
+    if model_download_manager.downloading_ids():
+        raise HTTPException(status_code=409, detail="Wait for the current download to finish.")
+    try:
+        models_folder.choose(req.path)
+    except (ValueError, OSError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    log.info("Models folder: %s", models_folder.current())
+    return {"success": True, "models_folder": str(models_folder.current())}
+
+
+def _check_models_folder() -> None:
+    """409 when the chosen folder is missing, before anything is downloaded."""
+    if not models_folder.is_available():
+        raise HTTPException(status_code=409, detail=(
+            f"The models folder {models_folder.current()} is not available. Reconnect its drive, "
+            "or choose another folder in Settings > Models."
+        ))
 
 
 class ModelSelectRequest(BaseModel):
@@ -782,6 +829,7 @@ async def download_model(req: ModelDownloadRequest):
         raise HTTPException(
             status_code=400, detail=f"Model already downloaded: {req.model_id}"
         )
+    _check_models_folder()
 
     download_id = str(uuid.uuid4())[:8]
     model_download_manager.start_download(download_id, req.model_id)
@@ -827,6 +875,8 @@ async def delete_model(model_id: str):
             status_code=400,
             detail="Local packs are never deleted from disk; unregister them instead",
         )
+    if model["model_type"] == "extra":
+        raise HTTPException(status_code=400, detail="Delete the model to remove all its files")
     if not model["downloaded"]:
         raise HTTPException(
             status_code=400, detail=f"Model not downloaded: {model_id}"
@@ -891,13 +941,89 @@ def _system_ram_gb() -> float:
 def _current_video_model() -> str | None:
     """The user's model if it is on disk, else one that is (the default first), else None.
 
-    Without this, a missing model would be downloaded in full when a generation starts. The user's
-    choice is kept, so a pack on an external drive is used again once the drive is back.
+    The user's choice is kept, so a pack on an external drive is used again once the drive is back.
+    A model still being downloaded is skipped: its transformer can be there before the other files.
     """
     candidates = [
         selected_video_model, DEFAULT_MODEL_REPO, *model_download_manager.video_model_repos(),
     ]
-    return next((repo for repo in candidates if repo and is_model_on_disk(repo)), None)
+    incomplete = model_download_manager.downloading_repos()
+    return next(
+        (r for r in candidates if r and r not in incomplete and is_model_on_disk(r)), None
+    )
+
+
+def _require_models(mode: str = "", *, low_ram: bool = False, video: bool = True) -> None:
+    """428 listing the models a request needs and that are not on this Mac.
+
+    The library downloads what it misses, without asking, and always the whole repo. The app shows
+    this list with its size, and starts the downloads only if the user agrees.
+
+    Args:
+        mode: Pipeline type or kind of run, see ``model_files.parts_for``.
+        low_ram: Some modes need fewer files with block streaming.
+        video: False for prompt enhancement, which only runs the text encoder.
+    """
+    downloading = model_download_manager.downloading_ids()
+    models = model_download_manager.list_models(measure=False)
+    missing = []
+    if video:
+        videos = [m for m in models if m["model_type"] == "video_generator"]
+        current = _current_video_model()
+        repo = model_files.repo_of(current) if current else None
+        if current is None:
+            missing.append(next(
+                (m for m in videos if m["id"] in downloading),
+                next(m for m in videos if m["hf_repo"] == DEFAULT_MODEL_REPO),
+            ))
+            repo = missing[0]["hf_repo"]
+        parts = model_files.parts_for(mode, low_ram=low_ram)
+        if repo is None:
+            _check_local_pack(current, parts)
+        else:
+            base = next(m for m in videos if m["hf_repo"] == repo and m["source"] == "hf")
+            extras = [model_download_manager.get_model(f"{base['id']}:{part}") for part in parts]
+            missing += [m for m in extras if not m["downloaded"]]
+    if not video or _selected_family() == FAMILY_23:
+        encoder = next(m for m in models if m["id"] == TEXT_ENCODER_ID)
+        if not encoder["downloaded"] or encoder["id"] in downloading:
+            missing.append(encoder)
+    if not missing:
+        return
+    _check_models_folder()
+
+    names = " and ".join(m["name"] for m in missing)
+    if all(m["id"] in downloading for m in missing):
+        message = f"Still downloading {names}. Try again when it is finished."
+    else:
+        total = sum(m["size_gb"] for m in missing if m["id"] not in downloading)
+        message = f"Not on this Mac yet: {names} ({total:.1f} GB)."
+        if not any(m["model_type"] == "extra" for m in missing):  # those are not in the list
+            message += " Download in Settings > Models."
+    raise HTTPException(status_code=428, detail={
+        "code": "models_missing",
+        "message": message,
+        "free_gb": free_disk_gb(),
+        "models": [
+            {
+                "id": m["id"], "name": m["name"], "size_gb": m["size_gb"],
+                "model_type": m["model_type"], "downloading": m["id"] in downloading,
+            }
+            for m in missing
+        ],
+    })
+
+
+def _check_local_pack(path: str, parts: tuple[str, ...]) -> None:
+    """400 when a local pack lacks files for this mode: the app cannot download into it."""
+    folder = Path(get_model_repo(path)[0])
+    family = detect_family(folder)
+    names = [name for part in parts for name in model_files.missing_in_pack(folder, family, part)]
+    if names:
+        raise HTTPException(status_code=400, detail=(
+            f"This mode needs {' and '.join(names)}, missing from {folder}. Add the files there, or "
+            "use the Distilled pipeline or another model."
+        ))
 
 
 def _selected_family() -> str:
@@ -967,6 +1093,7 @@ async def generate_t2v(req: T2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
+    _require_models(req.pipeline_type, low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -999,6 +1126,7 @@ async def generate_i2v(req: I2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
+    _require_models(req.pipeline_type, low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1189,6 +1317,7 @@ async def generate_a2v(req: A2VRequest, priority: str = "normal"):
     """
     _check_queue_paused()
     _check_training_lock()
+    _require_models("a2v", low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1276,6 +1405,7 @@ async def generate_ic_lora(req: ICLoraRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _require_capability("ic_lora", "IC-LoRA control")
+    _require_models()
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1350,6 +1480,7 @@ async def _run_ic_lora(job_id: str, req: ICLoraRequest) -> None:
 async def generate_retake(req: RetakeRequest, priority: str = "normal"):
     """Submit a retake (segment regeneration) job to the queue."""
     _check_training_lock()
+    _require_models("retake")
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1374,6 +1505,7 @@ async def generate_retake(req: RetakeRequest, priority: str = "normal"):
 async def generate_extend(req: ExtendRequest, priority: str = "normal"):
     """Submit a video extension job to the queue."""
     _check_training_lock()
+    _require_models("extend")
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1520,6 +1652,7 @@ async def _run_extend(job_id: str, req: ExtendRequest) -> None:
 @app.post("/api/v1/prompt/enhance")
 async def enhance_prompt(req: EnhanceRequest):
     """Enhance a prompt using Gemma 3 12B via subprocess."""
+    _require_models(video=False)
     try:
         enhanced = await run_prompt_enhance(
             prompt=req.prompt,
@@ -2277,6 +2410,7 @@ async def training_preflight(req: TrainingPreflightRequest):
     from engine.training import protocol as _proto
 
     _require_capability("training", "LoRA training")
+    _require_models()
     dataset_id = _safe_dataset_id(req.dataset_id)
 
     if not _tl.try_acquire("training"):
@@ -2377,6 +2511,7 @@ async def create_training_run(req: TrainingRunRequest):
     import datetime
 
     _require_capability("training", "LoRA training")
+    _require_models()
     dataset_id = _safe_dataset_id(req.dataset_id)
     run_id = str(uuid.uuid4())
     job_id = str(uuid.uuid4())[:8]

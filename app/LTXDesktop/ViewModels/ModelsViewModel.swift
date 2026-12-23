@@ -8,6 +8,9 @@ class ModelsViewModel: ObservableObject {
     @Published var models: [ModelInfo] = []
     @Published var totalDiskGb: Double = 0.0
     @Published var selectedVideoModel: String? // HF repo ID
+    @Published var modelsFolder: String = ""
+    @Published var modelsFolderAvailable: Bool = true
+    @Published var modelsFolderIsDefault: Bool = true
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
 
@@ -19,6 +22,7 @@ class ModelsViewModel: ObservableObject {
 
     struct DownloadState {
         let downloadId: String
+        let name: String
         var progress: Double
         var status: String
         var error: String?
@@ -35,6 +39,9 @@ class ModelsViewModel: ObservableObject {
                 self.models = response.models
                 self.totalDiskGb = response.totalDiskGb
                 self.selectedVideoModel = response.selectedVideoModel
+                self.modelsFolder = response.modelsFolder
+                self.modelsFolderAvailable = response.modelsFolderAvailable
+                self.modelsFolderIsDefault = response.modelsFolderIsDefault
             } catch {
                 self.errorMessage = "Failed to load models: \(error.localizedDescription)"
             }
@@ -42,7 +49,7 @@ class ModelsViewModel: ObservableObject {
         }
     }
 
-    func startDownload(modelId: String, service: BackendService) {
+    func startDownload(modelId: String, name: String, service: BackendService) {
         guard activeDownloads[modelId] == nil else { return }
         errorMessage = nil
         Task {
@@ -50,12 +57,14 @@ class ModelsViewModel: ObservableObject {
                 let response = try await service.downloadModel(modelId: modelId)
                 self.activeDownloads[modelId] = DownloadState(
                     downloadId: response.downloadId,
+                    name: name,
                     progress: 0.0,
                     status: "pending"
                 )
                 self.startPollingProgress(
                     modelId: modelId,
                     downloadId: response.downloadId,
+                    name: name,
                     service: service
                 )
             } catch {
@@ -72,6 +81,19 @@ class ModelsViewModel: ObservableObject {
                 self.loadModels(service: service)
             } catch {
                 self.errorMessage = "Failed to delete model: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Store and look for models in another folder; nil goes back to the default one.
+    func setModelsFolder(_ path: String?, service: BackendService) {
+        errorMessage = nil
+        Task {
+            do {
+                try await service.setModelsFolder(path)
+                self.loadModels(service: service)
+            } catch {
+                self.errorMessage = "Could not change the models folder: \(error.localizedDescription)"
             }
         }
     }
@@ -129,6 +151,11 @@ class ModelsViewModel: ObservableObject {
         return state.status == "pending" || state.status == "downloading"
     }
 
+    /// Names of the models being downloaded, for a one-line status outside Settings.
+    var downloadingNames: [String] {
+        activeDownloads.sorted { $0.key < $1.key }.map(\.value.name)
+    }
+
     func downloadProgress(_ modelId: String) -> Double {
         activeDownloads[modelId]?.progress ?? 0.0
     }
@@ -138,6 +165,7 @@ class ModelsViewModel: ObservableObject {
     private func startPollingProgress(
         modelId: String,
         downloadId: String,
+        name: String,
         service: BackendService
     ) {
         pollTimers[modelId]?.cancel()
@@ -150,6 +178,7 @@ class ModelsViewModel: ObservableObject {
                     let status = try await service.downloadStatus(downloadId: downloadId)
                     self.activeDownloads[modelId] = DownloadState(
                         downloadId: downloadId,
+                        name: name,
                         progress: status.progress,
                         status: status.status,
                         error: status.error

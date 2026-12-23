@@ -69,12 +69,24 @@ struct ModelListResponse: Codable {
     let models: [ModelInfo]
     let totalDiskGb: Double
     let selectedVideoModel: String?
+    let modelsFolder: String
+    /// False when the chosen folder is missing: its drive is not connected.
+    let modelsFolderAvailable: Bool
+    let modelsFolderIsDefault: Bool
 
     enum CodingKeys: String, CodingKey {
         case models
         case totalDiskGb = "total_disk_gb"
         case selectedVideoModel = "selected_video_model"
+        case modelsFolder = "models_folder"
+        case modelsFolderAvailable = "models_folder_available"
+        case modelsFolderIsDefault = "models_folder_is_default"
     }
+}
+
+/// Folder that holds the models; nil for the default Hugging Face cache.
+struct ModelsFolderRequest: Encodable {
+    let path: String?
 }
 
 struct ModelSelectRequest: Encodable {
@@ -128,4 +140,42 @@ struct ModelDeleteResponse: Codable {
         case modelId = "model_id"
         case freedGb = "freed_gb"
     }
+}
+
+/// Body of a 428 answer: what a request would have to download first.
+struct MissingModelsResponse: Decodable {
+    let detail: MissingModels
+}
+
+struct MissingModels: Decodable, Equatable {
+    struct Item: Decodable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let sizeGb: Double
+        let modelType: String
+        let downloading: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, downloading
+            case sizeGb = "size_gb"
+            case modelType = "model_type"
+        }
+    }
+
+    let message: String
+    let freeGb: Double
+    let models: [Item]
+
+    enum CodingKeys: String, CodingKey {
+        case message, models
+        case freeGb = "free_gb"
+    }
+
+    /// Models to download, without those already on their way.
+    var toDownload: [Item] { models.filter { !$0.downloading } }
+    var totalGb: Double { toDownload.reduce(0) { $0 + $1.sizeGb } }
+    var fits: Bool { totalGb < freeGb }
+    var needsVideoModel: Bool { toDownload.contains { $0.modelType == "video_generator" } }
+
+    static func label(_ gb: Double) -> String { String(format: "%.1f GB", gb) }
 }
