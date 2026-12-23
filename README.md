@@ -17,7 +17,7 @@ A local alternative to [Lightricks LTX Desktop](https://github.com/Lightricks/lt
 | macOS | 26 Tahoe | Latest |
 | RAM | 32 GB | 64 GB+ |
 | Chip | Apple M1 Pro | M3 Max / M4 Ultra |
-| Disk | 70 GB free (int4 model) | 100 GB+ free (int8 model) |
+| Disk | 40 GB free (int4 model) | 80 GB+ free (int8 model, every pipeline) |
 | Xcode | 26.0+ | Latest |
 | Python | 3.12+ | 3.12 |
 
@@ -55,7 +55,7 @@ bash scripts/download_models.sh
 ```
 
 This downloads:
-- `dgrauet/ltx-2.3-mlx-q8` (~88 GB, the whole repo) — pre-converted MLX video generation model
+- `dgrauet/ltx-2.3-mlx-q8` (~30 GB) — pre-converted MLX video generation model, without the files of the dev pipelines
 - `mlx-community/gemma-3-12b-it-4bit` (~8 GB) — text encoder (also used for prompt enhancement)
 
 ### 4. Start the backend
@@ -125,7 +125,7 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 
 | Model | Repo | Role | Size |
 |-------|------|------|------|
-| LTX-2.3 (int8) | `dgrauet/ltx-2.3-mlx-q8` | Video generation (transformer + VAE + audio + vocoder) | ~88 GB |
+| LTX-2.3 (int8) | `dgrauet/ltx-2.3-mlx-q8` | Video generation (transformer + VAE + audio + vocoder) | ~30 GB, +21 GB for the dev pipelines, audio-to-video, retake and extend, +8 GB for stage 2 without low-RAM mode |
 | Gemma 3 12B IT (4-bit) | `mlx-community/gemma-3-12b-it-4bit` | Text encoder + prompt enhancement | ~8 GB |
 | LTX-2.3 Spatial Upscaler | `Lightricks/LTX-2.3` (single file) | Neural 2x upscale | ~1 GB |
 

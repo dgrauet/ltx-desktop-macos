@@ -596,7 +596,7 @@ struct SettingsView: View {
                     }
                 } else {
                     Button {
-                        modelsVM.startDownload(modelId: model.id, service: backendService)
+                        modelsVM.startDownload(modelId: model.id, name: model.name, service: backendService)
                     } label: {
                         Label("Download", systemImage: "arrow.down.circle")
                             .font(.caption)

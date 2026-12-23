@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from hf_cache import put_video_model
 
 import main
 from engine import local_models
@@ -19,9 +20,9 @@ WEIGHTS = 300_000_000
 @pytest.fixture
 def snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """One 0.3 GB model in an isolated HF cache, laid out as the Hub library does."""
-    repo = tmp_path / "hf" / "models--dgrauet--ltx-2.3-mlx-q4"
-    snapshot = repo / "snapshots" / "abc"
-    snapshot.mkdir(parents=True)
+    snapshot = put_video_model(REPO)
+    repo = snapshot.parent.parent
+    (snapshot / "transformer-distilled-1.1.safetensors").unlink()
     (repo / "blobs").mkdir()
     with (repo / "blobs" / "123").open("wb") as f:
         f.truncate(WEIGHTS)  # sparse: takes no space on disk
@@ -30,15 +31,8 @@ def snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "transformer-distilled-1.1.safetensors"
     )
 
-    def lookup(repo_id: str, filename: str) -> str | None:
-        path = snapshot / filename
-        return str(path) if repo_id == REPO and path.exists() else None
-
-    monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lookup)
-    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path / "hf"))
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "home" / "local_models.json")
     monkeypatch.setattr(main.history_store, "seed_from_existing_files", lambda: 0)
-    (snapshot / "config.json").write_text("{}")
     return snapshot
 
 

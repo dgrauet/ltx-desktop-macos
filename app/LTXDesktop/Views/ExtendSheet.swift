@@ -15,6 +15,7 @@ struct ExtendSheet: View {
     @State private var fps = 24
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var missingModels: MissingModels?
 
     private let frameOptions = [9, 17, 25, 33, 41, 49, 65, 97]
 
@@ -134,6 +135,8 @@ struct ExtendSheet: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
+                    DownloadStatusView()
+
                     // Error
                     if let error = errorMessage {
                         HStack(spacing: 8) {
@@ -184,6 +187,7 @@ struct ExtendSheet: View {
             .padding(16)
         }
         .frame(width: 480, height: 480)
+        .downloadConfirmation($missingModels)
     }
 
     private func submitExtend() {
@@ -205,7 +209,11 @@ struct ExtendSheet: View {
                 let _ = try await backendService.generateExtend(request: request)
                 dismiss()
             } catch {
-                errorMessage = "Submit failed: \(error.localizedDescription)"
+                if case BackendError.modelsMissing(let missing) = error, !missing.toDownload.isEmpty {
+                    missingModels = missing
+                } else {
+                    errorMessage = "Submit failed: \(error.localizedDescription)"
+                }
                 isSubmitting = false
             }
         }

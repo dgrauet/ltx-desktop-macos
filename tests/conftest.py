@@ -25,9 +25,11 @@ def _isolated_model_selection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
     monkeypatch.setattr(model_selection, "SELECTION_PATH", tmp_path / "selected_model.json")
     monkeypatch.setattr(models_folder, "SETTING_PATH", tmp_path / "models_folder.json")
-    # Set to their current value: a test that changes the folder is undone at the end.
-    monkeypatch.setattr(constants, "HF_HUB_CACHE", constants.HF_HUB_CACHE)
-    monkeypatch.setenv("HF_HUB_CACHE", constants.HF_HUB_CACHE)
+    # An empty cache: tests see neither the developer's models nor download into them.
+    hub = tmp_path / "hub"
+    monkeypatch.setattr(models_folder, "DEFAULT", hub)
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(hub))
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
 
 
 @pytest.fixture(scope="session")

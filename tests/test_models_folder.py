@@ -8,7 +8,7 @@ from pathlib import Path
 import main
 import models_folder
 import pytest
-from engine import local_models
+from engine import local_models, model_files
 from engine.model_download_manager import ModelDownloadManager
 from fastapi.testclient import TestClient
 from huggingface_hub import constants, try_to_load_from_cache
@@ -20,9 +20,6 @@ client = TestClient(main.app)
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    default = tmp_path / "default" / "hub"
-    monkeypatch.setattr(models_folder, "DEFAULT", default)
-    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(default))
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "local_models.json")
     monkeypatch.setattr(main, "model_download_manager", ModelDownloadManager())
     monkeypatch.setattr(main, "selected_video_model", None)
@@ -50,7 +47,8 @@ def _cached_model(hub: Path, repo: str = REPO, sha: str = "abc") -> Path:
     (root / "refs").mkdir(exist_ok=True)
     (root / "refs" / "main").write_text(sha)
     (snapshot / "embedded_config.json").write_text("{}")
-    (snapshot / "transformer-distilled.safetensors").write_bytes(b"x")
+    for name in model_files._FILES[repo][""]:
+        (snapshot / name).write_bytes(b"x")
     return snapshot
 
 

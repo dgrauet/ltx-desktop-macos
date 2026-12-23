@@ -9,9 +9,10 @@ import dataset_store
 import main
 import pytest
 import training_store
-from engine import local_models, mlx_runner, model_download_manager
+from engine import local_models, mlx_runner
 from engine.model_download_manager import ModelDownloadManager
 from fastapi.testclient import TestClient
+from hf_cache import put, put_video_model
 
 VIDEO_Q8 = "dgrauet/ltx-2.3-mlx-q8"
 VIDEO_Q4 = "dgrauet/ltx-2.3-mlx-q4"
@@ -31,21 +32,31 @@ VIDEO_ROUTES = [
     ("/api/v1/training/preflight", {"dataset_id": "ds"}),
     ("/api/v1/training/runs", {"dataset_id": "ds", "steps": 10}),
 ]
+# Files these routes need besides the base model: the dev transformer, then the distilled LoRA
+EXTRAS = {
+    "/api/v1/generate/audio-to-video": 2,
+    "/api/v1/generate/retake": 1,
+    "/api/v1/generate/extend": 1,
+}
+EXTRA_GB = {route: 20.6 + (7.61 if n == 2 else 0) for route, n in EXTRAS.items()}
 client = TestClient(main.app)
 
 
 @pytest.fixture(autouse=True)
 def cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> set[tuple[str, str]]:
     """Empty HF cache; add ``(repo, file)`` to the returned set to put a file in it."""
-    files: set[tuple[str, str]] = set()
 
-    def lookup(repo: str, filename: str) -> str | None:
-        folder = tmp_path / repo
-        folder.mkdir(parents=True, exist_ok=True)
-        return str(folder / filename) if (repo, filename) in files else None
+    class Files(set):
+        def add(self, item: tuple[str, str]) -> None:
+            repo, name = item
+            put_video_model(repo) if name == "*" else put(repo, name)
 
-    monkeypatch.setattr(mlx_runner, "try_to_load_from_cache", lookup)
-    monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lookup)
+        def __ior__(self, items):
+            for item in items:
+                self.add(item)
+            return self
+
+    files = Files()
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "local_models.json")
     monkeypatch.setattr(main, "model_download_manager", ModelDownloadManager())
     monkeypatch.setattr(main, "selected_video_model", None)
@@ -80,7 +91,7 @@ def submitted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _video(repo: str) -> tuple[str, str]:
-    return repo, "transformer-distilled.safetensors"
+    return repo, "*"
 
 
 def _missing(response) -> dict[str, bool]:
@@ -93,10 +104,12 @@ def _missing(response) -> dict[str, bool]:
 @pytest.mark.parametrize(("route", "body"), VIDEO_ROUTES)
 def test_nothing_on_disk_refuses_every_route(route: str, body: dict, submitted: list[str]) -> None:
     r = client.post(route, json=body)
-    assert _missing(r) == {"ltx-2.3-mlx-q8": False, "gemma-3-12b-it-4bit": False}
+    extra_ids = ("ltx-2.3-mlx-q8:dev", "ltx-2.3-mlx-q8:lora")[:EXTRAS.get(route, 0)]
+    extras = {i: False for i in extra_ids}
+    assert _missing(r) == {"ltx-2.3-mlx-q8": False, "gemma-3-12b-it-4bit": False, **extras}
     detail = r.json()["detail"]
     assert detail["free_gb"] == 250.0
-    assert "95.6 GB" in detail["message"]
+    assert f"{29.76 + 8.1 + EXTRA_GB.get(route, 0):.1f} GB" in detail["message"]
     assert submitted == []
 
 
@@ -169,11 +182,3 @@ def test_a_queued_job_never_falls_back_to_a_download(monkeypatch: pytest.MonkeyP
         asyncio.run(mlx_runner.run_mlx_generation(
             "x", 256, 256, 9, 1, 24, output_path="/tmp/o.mp4", venv_python="py",
         ))
-
-
-def test_catalog_sizes_are_those_of_the_whole_repo() -> None:
-    """What a download transfers, not the size of the one transformer that is used."""
-    sizes = {m["id"]: m["size_gb"] for m in model_download_manager._KNOWN_MODELS}
-    assert sizes["ltx-2.3-mlx-q8"] == 87.5
-    assert sizes["ltx-2.3-mlx-q4"] == 59.7
-    assert sizes["gemma-3-12b-it-4bit"] == 8.1

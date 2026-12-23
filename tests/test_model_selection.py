@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 
 import main
 import model_selection
-from engine import local_models, mlx_runner
+from engine import local_models
+from hf_cache import put_video_model
 from job_queue import JobQueue
 
 Q8 = "dgrauet/ltx-2.3-mlx-q8"
@@ -24,17 +25,18 @@ def _forget_process_state(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> set[str]:
     """Isolate the user's files; the returned set lists the HF repos that are in the cache."""
-    repos: set[str] = set()
 
-    def lookup(repo: str, filename: str) -> str | None:
-        return str(tmp_path / repo / filename) if repo in repos else None
+    class Repos(set):
+        def add(self, repo: str) -> None:
+            put_video_model(repo)
 
-    for repo in (Q8, Q4):
-        (tmp_path / repo).mkdir(parents=True)
+        def __ior__(self, repos):
+            for repo in repos:
+                self.add(repo)
+            return self
+
+    repos = Repos()
     monkeypatch.setattr(local_models, "REGISTRY_PATH", tmp_path / "home" / "local_models.json")
-    monkeypatch.setattr(mlx_runner, "try_to_load_from_cache", lookup)
-    monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lookup)
-    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path / "hf"))
     monkeypatch.setattr(main.history_store, "seed_from_existing_files", lambda: 0)
     _forget_process_state(monkeypatch)
     return repos

@@ -15,7 +15,7 @@ from typing import Any
 
 from huggingface_hub import constants
 
-from engine import local_models
+from engine import local_models, model_files
 from engine.model_family import FAMILY_23, FAMILY_25, capabilities, detect_family
 
 log = logging.getLogger(__name__)
@@ -24,37 +24,31 @@ log = logging.getLogger(__name__)
 TEXT_ENCODER_ID = "gemma-3-12b-it-4bit"
 
 # Known model definitions: id -> metadata. ``size_gb`` is what a download really transfers, in
-# decimal GB: the whole repo (every transformer variant and LoRA), or ``hf_allow_patterns`` only.
+# decimal GB. Video models have none: their files and sizes are in ``model_files``.
 _KNOWN_MODELS: list[dict[str, Any]] = [
     {
         "id": "ltx-2.3-mlx-q8",
         "name": "LTX-2.3 (int8)",
         "description": "Recommended. Best quality/size balance. 8-step distilled, int8 quantized.",
-        "size_gb": 87.5,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q8",
-        "check_file": "transformer-distilled.safetensors",
-       "family": FAMILY_23,
+        "family": FAMILY_23,
     },
     {
         "id": "ltx-2.3-mlx-q4",
         "name": "LTX-2.3 (int4)",
         "description": "Smaller and faster. Some quality loss. 8-step distilled, int4 quantized.",
-        "size_gb": 59.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx-q4",
-        "check_file": "transformer-distilled.safetensors",
-       "family": FAMILY_23,
+        "family": FAMILY_23,
     },
     {
         "id": "ltx-2.3-mlx",
         "name": "LTX-2.3 (bf16)",
         "description": "Full precision. Best quality, largest size. Requires 64GB+ RAM.",
-        "size_gb": 139.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.3-mlx",
-        "check_file": "transformer-distilled.safetensors",
-       "family": FAMILY_23,
+        "family": FAMILY_23,
     },
     {
         "id": "ltx-2.5-mlx-q8",
@@ -63,10 +57,8 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
             "LTX-2.5: multishot, auto duration, keyframe slots. Gemma 4 text encoder built in. "
             "Low-RAM streaming is forced on 32 GB Macs. Gated: needs an HF token and licence."
         ),
-        "size_gb": 75.0,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.5-mlx-q8",
-        "check_file": "transformer-distilled.safetensors",
         "family": FAMILY_25,
         "gated": True,
     },
@@ -77,10 +69,8 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
             "LTX-2.5, int4 quantized: smaller, some quality loss. Gemma 4 text encoder built in. "
             "Gated: needs an HF token and licence."
         ),
-        "size_gb": 50.7,
         "model_type": "video_generator",
         "hf_repo": "dgrauet/ltx-2.5-mlx-q4",
-        "check_file": "transformer-distilled.safetensors",
         "family": FAMILY_25,
         "gated": True,
     },
@@ -248,6 +238,8 @@ def _is_downloaded(model_def: dict[str, Any]) -> bool:
         from huggingface_hub import try_to_load_from_cache
 
         repo = model_def["hf_repo"]
+        if model_def["model_type"] in ("video_generator", "extra"):
+            return not model_files.missing_files(repo, model_def.get("part", ""))
 
         # Partial downloads (upscaler) and sharded weights: every listed file must be there
         required = model_def.get("hf_allow_patterns") or model_def.get("check_files")
@@ -258,9 +250,7 @@ def _is_downloaded(model_def: dict[str, Any]) -> bool:
                     return False
             return True
 
-        # For full models, check the key file (e.g. transformer.safetensors)
-        check_file = model_def.get("check_file", "config.json")
-        cached = try_to_load_from_cache(repo, check_file)
+        cached = try_to_load_from_cache(repo, "config.json")
         return cached is not None and isinstance(cached, str)
 
     except Exception:
@@ -330,15 +320,45 @@ def _local_entries() -> list[dict[str, Any]]:
             "size_gb": 0.0,
             "model_type": "video_generator",
             "hf_repo": str(path),
-            "family": detect_family(path),
+           "family": detect_family(path),
             "source": "local",
             "_present": path.is_dir(),
         })
     return entries
 
 
+_EXTRA_LABELS = {
+    model_files.DEV: ("dev weights", "For the dev pipelines, audio-to-video, retake and extend."),
+    model_files.LORA: ("stage 2 LoRA", "For the two-stage pipelines and audio-to-video."),
+}
+
+
+def _extras() -> list[dict[str, Any]]:
+    """Parts of the video models that are downloaded the first time a mode needs them."""
+    return [
+        {
+            "id": f"{m['id']}:{part}",
+            "name": f"{m['name']} {label}",
+            "description": description,
+            "model_type": "extra",
+            "hf_repo": m["hf_repo"],
+            "part": part,
+            "gated": m.get("gated", False),
+        }
+        for m in _KNOWN_MODELS if m["model_type"] == "video_generator"
+        for part, (label, description) in _EXTRA_LABELS.items()
+    ]
+
+
+def _download_gb(m: dict[str, Any]) -> float:
+    """What downloading a catalog entry would transfer: only the files that are missing."""
+    if "size_gb" in m:
+        return m["size_gb"]
+    return round(sum(model_files.missing_files(m["hf_repo"], m.get("part", "")).values()), 2)
+
+
 def _find(model_id: str) -> dict[str, Any] | None:
-    for m in [*_KNOWN_MODELS, *_local_entries()]:
+    for m in [*_KNOWN_MODELS, *_extras(), *_local_entries()]:
         if m["id"] == model_id:
             return m
     return None
@@ -365,7 +385,7 @@ class ModelDownloadManager:
         result = []
         for m in _KNOWN_MODELS:
             downloaded = _is_downloaded(m)
-            actual_size = m["size_gb"]
+            actual_size = _download_gb(m)
             if downloaded and measure:
                 disk_size = _dir_size_gb(_repo_cache_dir(m["hf_repo"]))
                 if disk_size > 0.1:
@@ -397,7 +417,7 @@ class ModelDownloadManager:
             }
 
     def downloading_repos(self) -> set[str]:
-        """HF repo IDs being downloaded right now: their main file can be there before the rest."""
+        """HF repo IDs whose base files are being downloaded right now, so not usable yet."""
         ids = self.downloading_ids()
         return {m["hf_repo"] for m in _KNOWN_MODELS if m["id"] in ids}
 
@@ -416,7 +436,7 @@ class ModelDownloadManager:
         if m.get("source") == "local":
             size = round(_dir_size_gb(Path(m["hf_repo"])), 2) if m["_present"] else 0.0
             return _public_entry(m, downloaded=m["_present"], size_gb=size)
-        return _public_entry(m, downloaded=_is_downloaded(m), size_gb=m["size_gb"])
+        return _public_entry(m, downloaded=_is_downloaded(m), size_gb=_download_gb(m))
 
     def start_download(self, download_id: str, model_id: str) -> None:
         """Initialize download tracking entry.
@@ -448,12 +468,8 @@ class ModelDownloadManager:
             ValueError: If model_id is unknown.
             RuntimeError: If download fails.
         """
-        model_def = None
-        for m in _KNOWN_MODELS:
-            if m["id"] == model_id:
-                model_def = m
-                break
-        if model_def is None:
+        model_def = _find(model_id)
+        if model_def is None or model_def.get("source") == "local":
             raise ValueError(f"Unknown model: {model_id}")
 
         with self._lock:
@@ -469,16 +485,23 @@ class ModelDownloadManager:
                 self._downloads[download_id]["progress"] = 0.1
 
             allow_patterns = model_def.get("hf_allow_patterns")
-            # force_download=False (default) is fine — HF Hub will skip already-cached files.
-            # The key is that snapshot_download fetches ALL files (including large safetensors).
-            snapshot_download(
-                repo_id=hf_repo,
-                **({"allow_patterns": allow_patterns} if allow_patterns else {}),
-            )
+            revision = None
+            if model_def["model_type"] in ("video_generator", "extra"):
+                missing = model_files.missing_files(hf_repo, model_def.get("part", ""))
+                allow_patterns = [*missing, *model_files.SMALL_FILES]
+                # Stay on the revision already there: a newer one gets its own folder, without the
+                # files downloaded before, even when only the model card changed.
+                snapshot = model_files.cached_snapshot(hf_repo)
+                revision = snapshot.name if snapshot else None
+            snapshot_download(repo_id=hf_repo, revision=revision, allow_patterns=allow_patterns)
 
             # Verify the download is complete (safetensors files exist in snapshot)
             if not _is_downloaded(model_def):
-                raise RuntimeError(f"Download incomplete: files are missing in cache for {hf_repo}")
+                raise RuntimeError(
+                    f"Files of {hf_repo} are still missing. If this happens again, the copy on "
+                    f"this Mac is an older version: delete {_repo_cache_dir(hf_repo)} and "
+                    "download it again."
+                )
 
             with self._lock:
                 self._downloads[download_id]["status"] = "completed"

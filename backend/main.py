@@ -37,7 +37,7 @@ from engine.mlx_runner import (
     is_model_on_disk,
     run_prompt_enhance,
 )
-from engine import local_models
+from engine import local_models, model_files
 from engine.model_download_manager import (
     TEXT_ENCODER_ID,
     ModelDownloadManager,
@@ -875,6 +875,8 @@ async def delete_model(model_id: str):
             status_code=400,
             detail="Local packs are never deleted from disk; unregister them instead",
         )
+    if model["model_type"] == "extra":
+        raise HTTPException(status_code=400, detail="Delete the model to remove all its files")
     if not model["downloaded"]:
         raise HTTPException(
             status_code=400, detail=f"Model not downloaded: {model_id}"
@@ -951,24 +953,37 @@ def _current_video_model() -> str | None:
     )
 
 
-def _require_models(*, video: bool = True) -> None:
+def _require_models(mode: str = "", *, low_ram: bool = False, video: bool = True) -> None:
     """428 listing the models a request needs and that are not on this Mac.
 
-    The library downloads what it misses, without asking: about 95 GB for a first generation. The
-    app shows this list with its size, and starts the downloads only if the user agrees.
+    The library downloads what it misses, without asking, and always the whole repo. The app shows
+    this list with its size, and starts the downloads only if the user agrees.
 
     Args:
+        mode: Pipeline type or kind of run, see ``model_files.parts_for``.
+        low_ram: Some modes need fewer files with block streaming.
         video: False for prompt enhancement, which only runs the text encoder.
     """
     downloading = model_download_manager.downloading_ids()
     models = model_download_manager.list_models(measure=False)
     missing = []
-    if video and _current_video_model() is None:
+    if video:
         videos = [m for m in models if m["model_type"] == "video_generator"]
-        missing.append(next(
-            (m for m in videos if m["id"] in downloading),
-            next(m for m in videos if m["hf_repo"] == DEFAULT_MODEL_REPO),
-        ))
+        current = _current_video_model()
+        repo = model_files.repo_of(current) if current else None
+        if current is None:
+            missing.append(next(
+                (m for m in videos if m["id"] in downloading),
+                next(m for m in videos if m["hf_repo"] == DEFAULT_MODEL_REPO),
+            ))
+            repo = missing[0]["hf_repo"]
+        parts = model_files.parts_for(mode, low_ram=low_ram)
+        if repo is None:
+            _check_local_pack(current, parts)
+        else:
+            base = next(m for m in videos if m["hf_repo"] == repo and m["source"] == "hf")
+            extras = [model_download_manager.get_model(f"{base['id']}:{part}") for part in parts]
+            missing += [m for m in extras if not m["downloaded"]]
     if not video or _selected_family() == FAMILY_23:
         encoder = next(m for m in models if m["id"] == TEXT_ENCODER_ID)
         if not encoder["downloaded"] or encoder["id"] in downloading:
@@ -982,7 +997,9 @@ def _require_models(*, video: bool = True) -> None:
         message = f"Still downloading {names}. Try again when it is finished."
     else:
         total = sum(m["size_gb"] for m in missing if m["id"] not in downloading)
-        message = f"Not on this Mac yet: {names} ({total:.1f} GB). Download in Settings > Models."
+        message = f"Not on this Mac yet: {names} ({total:.1f} GB)."
+        if not any(m["model_type"] == "extra" for m in missing):  # those are not in the list
+            message += " Download in Settings > Models."
     raise HTTPException(status_code=428, detail={
         "code": "models_missing",
         "message": message,
@@ -995,6 +1012,18 @@ def _require_models(*, video: bool = True) -> None:
             for m in missing
         ],
     })
+
+
+def _check_local_pack(path: str, parts: tuple[str, ...]) -> None:
+    """400 when a local pack lacks files for this mode: the app cannot download into it."""
+    folder = Path(get_model_repo(path)[0])
+    family = detect_family(folder)
+    names = [name for part in parts for name in model_files.missing_in_pack(folder, family, part)]
+    if names:
+        raise HTTPException(status_code=400, detail=(
+            f"This mode needs {' and '.join(names)}, missing from {folder}. Add the files there, or "
+            "use the Distilled pipeline or another model."
+        ))
 
 
 def _selected_family() -> str:
@@ -1064,7 +1093,7 @@ async def generate_t2v(req: T2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
-    _require_models()
+    _require_models(req.pipeline_type, low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1097,7 +1126,7 @@ async def generate_i2v(req: I2VRequest, priority: str = "normal"):
     _check_queue_paused()
     _check_training_lock()
     _apply_family_rules(req)
-    _require_models()
+    _require_models(req.pipeline_type, low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1288,7 +1317,7 @@ async def generate_a2v(req: A2VRequest, priority: str = "normal"):
     """
     _check_queue_paused()
     _check_training_lock()
-    _require_models()
+    _require_models("a2v", low_ram=req.low_ram)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1451,7 +1480,7 @@ async def _run_ic_lora(job_id: str, req: ICLoraRequest) -> None:
 async def generate_retake(req: RetakeRequest, priority: str = "normal"):
     """Submit a retake (segment regeneration) job to the queue."""
     _check_training_lock()
-    _require_models()
+    _require_models("retake")
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1476,7 +1505,7 @@ async def generate_retake(req: RetakeRequest, priority: str = "normal"):
 async def generate_extend(req: ExtendRequest, priority: str = "normal"):
     """Submit a video extension job to the queue."""
     _check_training_lock()
-    _require_models()
+    _require_models("extend")
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {

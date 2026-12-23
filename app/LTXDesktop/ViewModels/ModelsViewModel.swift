@@ -22,6 +22,7 @@ class ModelsViewModel: ObservableObject {
 
     struct DownloadState {
         let downloadId: String
+        let name: String
         var progress: Double
         var status: String
         var error: String?
@@ -48,7 +49,7 @@ class ModelsViewModel: ObservableObject {
         }
     }
 
-    func startDownload(modelId: String, service: BackendService) {
+    func startDownload(modelId: String, name: String, service: BackendService) {
         guard activeDownloads[modelId] == nil else { return }
         errorMessage = nil
         Task {
@@ -56,12 +57,14 @@ class ModelsViewModel: ObservableObject {
                 let response = try await service.downloadModel(modelId: modelId)
                 self.activeDownloads[modelId] = DownloadState(
                     downloadId: response.downloadId,
+                    name: name,
                     progress: 0.0,
                     status: "pending"
                 )
                 self.startPollingProgress(
                     modelId: modelId,
                     downloadId: response.downloadId,
+                    name: name,
                     service: service
                 )
             } catch {
@@ -150,7 +153,7 @@ class ModelsViewModel: ObservableObject {
 
     /// Names of the models being downloaded, for a one-line status outside Settings.
     var downloadingNames: [String] {
-        activeDownloads.keys.sorted().map { id in models.first { $0.id == id }?.name ?? id }
+        activeDownloads.sorted { $0.key < $1.key }.map(\.value.name)
     }
 
     func downloadProgress(_ modelId: String) -> Double {
@@ -162,6 +165,7 @@ class ModelsViewModel: ObservableObject {
     private func startPollingProgress(
         modelId: String,
         downloadId: String,
+        name: String,
         service: BackendService
     ) {
         pollTimers[modelId]?.cancel()
@@ -174,6 +178,7 @@ class ModelsViewModel: ObservableObject {
                     let status = try await service.downloadStatus(downloadId: downloadId)
                     self.activeDownloads[modelId] = DownloadState(
                         downloadId: downloadId,
+                        name: name,
                         progress: status.progress,
                         status: status.status,
                         error: status.error
