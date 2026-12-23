@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.3...v0.2.4) (2026-12-23)
+
+
+### Features
+
+* **models:** download less, only after asking, and to any folder ([#26](https://github.com/dgrauet/ltx-desktop-macos/issues/26)) ([f8b6cfb](https://github.com/dgrauet/ltx-desktop-macos/commit/f8b6cfbe86a68a86c707ffaa9eb03d2d57b0261c)), closes [#25](https://github.com/dgrauet/ltx-desktop-macos/issues/25)
+
+
+### Bug Fixes
+
+* **app:** require macOS 26, the version the bundled binaries are built for ([#23](https://github.com/dgrauet/ltx-desktop-macos/issues/23)) ([02ac020](https://github.com/dgrauet/ltx-desktop-macos/commit/02ac020dce0f3764bbed9f748b38ef7ffd41df05))
+
 ## [0.2.3](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.2...v0.2.3) (2026-12-22)
 
 
