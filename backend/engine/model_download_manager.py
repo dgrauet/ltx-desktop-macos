@@ -218,12 +218,26 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
 ]
 
 
-def _dir_size_gb(path: Path) -> float:
-    """Calculate directory size in GB."""
-    if not path.exists():
-        return 0.0
-    total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
-    return total / (1024**3)
+def _dir_size_gb(*paths: Path) -> float:
+    """Space used by directories, in decimal GB like Finder.
+
+    Each file counts once: the HF cache links every snapshot file to a blob, and a registered
+    local pack can be a folder of that cache.
+    """
+    sizes: dict[tuple[int, int], int] = {}
+    for path in paths:
+        if not path.exists():
+            continue
+        for f in path.rglob("*"):
+            if f.is_file():
+                stat = f.stat()
+                sizes[stat.st_dev, stat.st_ino] = stat.st_size
+    return sum(sizes.values()) / 1e9
+
+
+def _repo_cache_dir(repo: str) -> Path:
+    """Folder of a HF repo in the cache."""
+    return _HF_CACHE / ("models--" + repo.replace("/", "--"))
 
 
 def _is_downloaded(model_def: dict[str, Any]) -> bool:
@@ -363,6 +377,12 @@ class ModelDownloadManager:
             size = round(_dir_size_gb(Path(m["hf_repo"])), 2) if present and measure else 0.0
             result.append(_public_entry(m, downloaded=m["_present"], size_gb=size))
         return result
+
+    def total_disk_gb(self) -> float:
+        """Space used by every downloaded model and local pack, shared files counted once."""
+        cached = [_repo_cache_dir(m["hf_repo"]) for m in _KNOWN_MODELS if _is_downloaded(m)]
+        local = [Path(m["hf_repo"]) for m in _local_entries()]
+        return _dir_size_gb(*cached, *local)
 
     def video_model_repos(self) -> list[str]:
         """HF repo IDs, then local pack directories, of every known video model."""
@@ -524,9 +544,7 @@ class ModelDownloadManager:
                 )
             raise ValueError(f"Unknown model: {model_id}")
 
-        hf_repo = model_def["hf_repo"]
-        cache_dir_name = "models--" + hf_repo.replace("/", "--")
-        check_path = _HF_CACHE / cache_dir_name
+        check_path = _repo_cache_dir(model_def["hf_repo"])
         if not check_path.exists():
             raise FileNotFoundError(f"Model not found on disk: {model_id}")
 

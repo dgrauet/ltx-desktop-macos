@@ -716,10 +716,9 @@ class ModelDeleteResponse(BaseModel):
 async def list_models():
     """List all known models with download status, size, and selected model."""
     models = model_download_manager.list_models()
-    total = sum(m["size_gb"] for m in models if m["downloaded"])
     return ModelListResponse(
         models=[ModelInfoResponse(**m) for m in models],
-        total_disk_gb=round(total, 2),
+        total_disk_gb=round(model_download_manager.total_disk_gb(), 2),
         selected_video_model=_current_video_model(),
     )
 
