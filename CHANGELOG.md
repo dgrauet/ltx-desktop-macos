@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.3...v0.2.4) (2026-12-23)
+
+
+### What changes for you
+
+* The app asks before it downloads a model, with the size and the free space. Before, the first generation downloaded about 95 GB without asking.
+* Downloads are much smaller: 29.8 GB instead of 87.5 GB for LTX-2.3 int8, 20.5 GB instead of 59.7 GB for int4. The dev pipelines, audio-to-video, Retake and Extend need more files; the app asks for them the first time you use one.
+* You can store the models in another folder, for example on an external drive: Settings > Models > Models Folder. Models you already have are not moved.
+* "Add Local Model Folder" accepts the folder of a model in the Hugging Face cache, and explains why when it refuses a folder.
+* An interrupted download is no longer taken for a complete model: download it again to get only the missing files.
+* Settings shows the real size of the models. It was about doubled.
+* macOS 26 or later is required, and the app now says so. The previous version already needed it.
+
+### Features
+
+* **models:** download less, only after asking, and to any folder ([#26](https://github.com/dgrauet/ltx-desktop-macos/issues/26)) ([f8b6cfb](https://github.com/dgrauet/ltx-desktop-macos/commit/f8b6cfbe86a68a86c707ffaa9eb03d2d57b0261c))
+
+
+### Bug Fixes
+
+* **app:** require macOS 26, the version the bundled binaries are built for ([#23](https://github.com/dgrauet/ltx-desktop-macos/issues/23)) ([02ac020](https://github.com/dgrauet/ltx-desktop-macos/commit/02ac020dce0f3764bbed9f748b38ef7ffd41df05))
+
 ## [0.2.3](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.2...v0.2.3) (2026-12-22)
 
 
