@@ -283,6 +283,16 @@ def _resume_queue(job_queue: object) -> None:
 memory_pressure_monitor = MemoryPressureMonitor()
 
 
+def system_ram_gb() -> float:
+    """Memory installed in this Mac in GB, or 0.0 if macOS does not give it."""
+    try:
+        return int(subprocess.run(
+            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True,
+        ).stdout.strip()) / (1024**3)
+    except Exception:
+        return 0.0
+
+
 def _get_system_available_memory_gb() -> float:
     """Get available system memory in GB (macOS-specific).
 

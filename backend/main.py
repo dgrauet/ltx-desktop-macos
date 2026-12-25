@@ -30,6 +30,7 @@ import preset_manager
 import training_store
 from engine.lora_manager import LoRAManager
 from engine.memory_manager import aggressive_cleanup, get_memory_stats, memory_pressure_monitor
+from engine.memory_manager import system_ram_gb as _system_ram_gb
 from engine.mlx_runner import (
     DEFAULT_MODEL_REPO,
     get_model_repo,
@@ -927,15 +928,6 @@ def _check_training_lock() -> None:
 
 # LTX-2.5 transformers are ~19 GB at q8: below this much RAM, force block streaming
 _LTX25_FULL_RAM_GB = 64
-
-
-def _system_ram_gb() -> float:
-    try:
-        return int(subprocess.run(
-            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True,
-        ).stdout.strip()) / (1024**3)
-    except Exception:
-        return 0.0
 
 
 def _current_video_model() -> str | None:
