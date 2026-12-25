@@ -73,8 +73,12 @@ enum CompositionBuilder {
             }
             if let source = try await media.loadTracks(withMediaType: .audio).first, let clipAudioTrack {
                 try clipAudioTrack.insertTimeRange(range, of: source, at: cursor)
+                // Not `setVolume(_:at:)`: between two such points the mix fades from one volume to the other
                 let gain = project.timeline.videoTrackMuted ? 0 : Float(clip.volume)
-                clipAudioParams.setVolume(gain, at: cursor)
+                clipAudioParams.setVolumeRamp(
+                    fromStartVolume: gain, toEndVolume: gain,
+                    timeRange: CMTimeRange(start: cursor, duration: range.duration)
+                )
             }
             cursor = cursor + range.duration
         }
