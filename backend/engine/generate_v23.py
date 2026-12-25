@@ -369,10 +369,9 @@ def _run_retake(pipeline, args: argparse.Namespace) -> None:
     _progress("STATUS:Loading model")
     _report_memory("before_load")
 
+    # No pipeline.load(): it loads the distilled transformer, and the library then keeps it instead
+    # of loading the dev one that this guided run is made for.
     _set_loras(pipeline, args)
-    pipeline.load()
-
-    _report_memory("after_model_load")
     _progress("STATUS:Retaking segment")
 
     video_latent, audio_latent = pipeline.retake_from_video(
@@ -399,10 +398,9 @@ def _run_extend(pipeline, args: argparse.Namespace) -> None:
     _progress("STATUS:Loading model")
     _report_memory("before_load")
 
+    # No pipeline.load(): it loads the distilled transformer, and the library then keeps it instead
+    # of loading the dev one that this guided run is made for.
     _set_loras(pipeline, args)
-    pipeline.load()
-
-    _report_memory("after_model_load")
     _progress("STATUS:Extending video")
 
     video_latent, audio_latent = pipeline.extend_from_video(
