@@ -209,8 +209,11 @@ final class TrainingViewModel: ObservableObject {
             learningRate: nil,
             seed: nil
         )
+        preflight = nil
+        errorMessage = nil
         do {
-            preflight = try await service.preflight(config)
+            let result = try await service.preflight(config)
+            if selectedDatasetId == datasetId { preflight = result }
         } catch {
             errorMessage = "Preflight failed: \(error.localizedDescription)"
         }

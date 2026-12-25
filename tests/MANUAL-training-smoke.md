@@ -55,9 +55,9 @@ Timings are unmeasured; a real training run can take a while depending on step c
   - Steps: 20 (smoke-appropriate; bump to 200+ for a real LoRA)
   - **Low-RAM mode**: toggle ON if on a 32GB machine.
 - [ ] Click **Run Preflight**.
-  - Expected: the backend validates frame counts, resolution divisibility, caption completeness, and disk space; returns a structured verdict.
-  - If verdict is PASS: proceed.
-  - If verdict is FAIL: fix the flagged issues (re-check frame counts, missing captions, disk space) and re-run preflight.
+  - Expected: 3 real training steps run, then a verdict appears: `ok`, `risky` (it completed, but memory is tight) or `Not enough memory` (macOS killed it). Any other failure shows an error with the last lines of the run.
+  - The peak shown is the memory footprint of the training process.
+- [ ] On a Mac with 32 GB or less, with clips of more than 17 frames: a warning is shown in the Dataset Builder and above the preflight, before any run. It does not block.
 - [ ] Note the verdict message for your records.
 
 ---
@@ -115,5 +115,5 @@ Timings are unmeasured; a real training run can take a while depending on step c
 
 - **Per-step loss is always 0.0** — `StepCallback` provides step index and sample paths but no loss value. A real loss curve requires an upstream `ltx-2-mlx` step-loss callback (tracked as P2).
 - **AV and V2V training are not implemented in P1** — the Training tab only supports T2V LoRA training.
-- **`mx.get_peak_memory()` reports inflated values during training** (~6–7× RSS on 32GB) — this is an MLX accounting artifact and is not surfaced in the UI.
+- **`mx.get_peak_memory()` reports inflated values during training** (~6–7× RSS on 32GB) — this is an MLX accounting artifact and is not surfaced in the UI. The peaks shown are the footprint of the training process.
 - **Timings are not benchmarked** — expect preprocessing to take several minutes for 6 clips; training at 20 steps is fast (a few minutes on 32GB with low-RAM mode), but 200+ steps will be substantially longer.

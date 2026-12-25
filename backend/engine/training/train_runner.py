@@ -9,10 +9,11 @@ Emits protocol lines on stderr:
   STEP:<n>:<loss>:<lr>:<peak_gb>  — every optimizer step, from the lib's
                                     metrics_callback (loss averaged over
                                     gradient-accumulation micro-batches; lr used
-                                    for that update; peak = MLX high-water mark)
+                                    for that update; peak = memory footprint of
+                                    this process since it started)
   SAMPLE:<path>         — one line per sampled validation video
   DONE:<lora_path>      — final checkpoint path (full run only)
-  PREFLIGHT_PEAK_GB:<v> — peak memory after N steps (--preflight mode)
+  PREFLIGHT_PEAK_GB:<v> — peak footprint after N steps (--preflight mode)
   ERROR:<msg>           — fatal error
 
 Modes::
@@ -43,6 +44,7 @@ def make_training_callbacks(emit):
     Args:
         emit: Sink for protocol lines (stderr in the subprocess).
     """
+    from engine.memory_manager import process_peak_footprint_gb  # noqa: PLC0415
     from engine.training import protocol  # noqa: PLC0415
 
     def step_callback(current_step: int, total_steps: int, sampled_video_paths: list[Path]) -> None:
@@ -54,7 +56,8 @@ def make_training_callbacks(emit):
             step=metrics.step,
             loss=float(metrics.loss),
             lr=float(metrics.lr),
-            peak_gb=float(metrics.peak_memory_gb or 0.0),
+            # Not metrics.peak_memory_gb: MLX over-reports about 6 times during training
+            peak_gb=process_peak_footprint_gb(),
         ))
 
     return step_callback, metrics_callback
@@ -162,6 +165,7 @@ def main() -> int:  # noqa: PLR0911  (multiple return paths are intentional)
 
     from ltx_trainer_mlx.trainer import LtxvTrainer  # noqa: PLC0415
 
+    from engine.memory_manager import process_peak_footprint_gb  # noqa: PLC0415
     from engine.training import protocol  # noqa: PLC0415
     from engine.training.config_builder import build_t2v_config  # noqa: PLC0415
 
@@ -187,7 +191,7 @@ def main() -> int:  # noqa: PLR0911  (multiple return paths are intentional)
 
     _progress("STATUS:Training")
     try:
-        ckpt_path, train_stats = trainer.train(
+        ckpt_path, _ = trainer.train(
             disable_progress_bars=True,
             step_callback=step_callback,
             metrics_callback=metrics_callback,
@@ -196,10 +200,10 @@ def main() -> int:  # noqa: PLR0911  (multiple return paths are intentional)
         _progress(protocol.format_error(f"{type(exc).__name__}: {exc}"))
         return 1
 
-    peak_gb = train_stats.peak_memory_gb
-
     if args.preflight > 0:
-        _progress(f"PREFLIGHT_PEAK_GB:{peak_gb:.2f}")
+        # Not the trainer's stats.peak_memory_gb: it is read before the first step, then only
+        # every 200 steps, so a short run never sees the memory that the steps use.
+        _progress(f"PREFLIGHT_PEAK_GB:{process_peak_footprint_gb():.2f}")
         return 0
 
     _progress("STATUS:Done")

@@ -57,7 +57,7 @@ def update_run(run_id: str, **fields) -> dict:
 
     Args:
         run_id: Run to update.
-        **fields: Fields to merge (status, peak_mem_gb, lora_path, etc.).
+        **fields: Fields to merge (status, peak_footprint_gb, lora_path, etc.).
 
     Returns:
         The updated run dict.

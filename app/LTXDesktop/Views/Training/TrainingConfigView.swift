@@ -159,14 +159,15 @@ struct TrainingConfigView: View {
     }
 
     private func preflightBanner(_ result: PreflightResult) -> some View {
-        let (color, icon, label): (Color, String, String) = {
+        let peak = result.peakGb.map { String(format: "Peak \u{2248} %.1f GB — ", $0) } ?? ""
+        let (color, icon, title): (Color, String, String) = {
             switch result.verdict {
             case "ok":
-                return (.green, "checkmark.circle.fill", "ok")
+                return (.green, "checkmark.circle.fill", peak + "ok")
             case "risky":
-                return (.orange, "exclamationmark.triangle.fill", "risky")
+                return (.orange, "exclamationmark.triangle.fill", peak + "risky")
             default:
-                return (.red, "xmark.octagon.fill", "oom")
+                return (.red, "xmark.octagon.fill", "Not enough memory")
             }
         }()
 
@@ -174,16 +175,16 @@ struct TrainingConfigView: View {
             Image(systemName: icon)
                 .foregroundStyle(color)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Peak \u{2248} \(result.peakGb, specifier: "%.1f") GB — \(label)")
+                Text(title)
                     .font(.callout)
                     .fontWeight(.medium)
                     .foregroundStyle(color)
                 if result.verdict == "oom" {
-                    Text("Estimated peak exceeds available memory. Reduce rank or steps, or enable Low-RAM mode.")
+                    Text("macOS stopped the check, most likely for lack of memory. Use shorter clips first (17 frames with 32 GB), then Low-RAM mode or a lower rank.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if result.verdict == "risky" {
-                    Text("Memory will be tight. Close other apps and consider reducing rank or steps.")
+                    Text("Memory will be tight. Close other apps, use shorter clips or a lower rank.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

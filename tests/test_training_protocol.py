@@ -1,6 +1,6 @@
 """P0: training stderr protocol round-trips and preflight verdict thresholds."""
 from engine.training.protocol import (
-    parse_line, format_step, format_done, format_error, preflight_verdict,
+    parse_line, format_step, format_done, format_error, preflight_verdict, was_killed,
 )
 
 
@@ -24,7 +24,13 @@ def test_unmatched_line_is_none():
 def test_preflight_verdict_thresholds():
     assert preflight_verdict(peak_gb=10.0, available_gb=26.0) == "ok"
     assert preflight_verdict(peak_gb=20.0, available_gb=26.0) == "risky"
-    assert preflight_verdict(peak_gb=27.0, available_gb=26.0) == "oom"
+    # The steps completed, so it did fit: "oom" is only for a run that was killed.
+    assert preflight_verdict(peak_gb=27.0, available_gb=26.0) == "risky"
+
+
+def test_only_sigkill_counts_as_killed():
+    assert was_killed(-9) and was_killed(137)
+    assert not any(was_killed(code) for code in (0, 1, -6, -15, None))
 
 
 def test_step_malformed_returns_none():
