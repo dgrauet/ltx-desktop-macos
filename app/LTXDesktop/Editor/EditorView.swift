@@ -65,7 +65,7 @@ private struct ProjectsListView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(summary.name).font(.body.weight(.medium))
-                            Text("\(summary.clipCount) clip\(summary.clipCount == 1 ? "" : "s") · \(formatTimecode(summary.duration)) · edited \(summary.modifiedAt.formatted(.relative(presentation: .named)))")
+                            Text("\(summary.clipCount) clip\(summary.clipCount == 1 ? "" : "s") · \(formatTimecode(summary.duration)) · edited \(summary.modifiedAt.formatted(.relative(presentation: .named).locale(Locale(identifier: "en"))))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -120,15 +120,18 @@ private struct EditorWorkspace: View {
             Divider()
             HSplitView {
                 AssetBinView()
-                    .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+                    .frame(minWidth: 180, idealWidth: 240, maxWidth: 340)
                 VStack(spacing: 0) {
                     ProgramMonitor(player: editor.player)
                         .background(Color.black)
                     transportBar
                 }
-                .frame(minWidth: 360)
+                // The app window can shrink to 800 points, sidebar included: keep the three
+                // minimums under 619, and give the monitor the space left at larger sizes.
+                .frame(minWidth: 230, maxWidth: .infinity)
+                .layoutPriority(1)
                 InspectorView(showRetake: $showRetake, showExtend: $showExtend)
-                    .frame(minWidth: 220, idealWidth: 260, maxWidth: 340)
+                    .frame(minWidth: 200, idealWidth: 260, maxWidth: 340)
             }
             .frame(minHeight: 260)
             Divider()
