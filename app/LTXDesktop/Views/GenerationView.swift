@@ -75,6 +75,10 @@ struct GenerationView: View {
             // A download just finished: show the options of the model that is now used.
             Task { await vm.loadModelContext(service: backendService) }
         }
+        .onChange(of: modelsVM.models.filter(\.downloaded).map(\.id)) {
+            // The IC-LoRA picker says which ones are still to download.
+            Task { await vm.loadModelContext(service: backendService) }
+        }
         .downloadConfirmation($vm.missingModels, onChooseModel: onChooseModel)
         .alert("Save Preset", isPresented: $showSavePresetAlert) {
             TextField("Preset name", text: $newPresetName)
@@ -111,10 +115,8 @@ struct GenerationView: View {
                     audioDropZone
                 }
 
-                // Control-video drop zone for IC-LoRA (no IC-LoRAs exist for LTX-2.5)
-                if !vm.isLTX25 {
-                    controlVideoDropZone
-                }
+                // Control-video drop zone for IC-LoRA
+                controlVideoDropZone
 
                 // Prompt
                 Text("Prompt")
@@ -248,14 +250,14 @@ struct GenerationView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Audio-to-Video uses a dedicated two-stage pipeline (beta). Pipeline selection is disabled.")
+                    Text("Audio-to-Video (beta) and control videos use their own two-stage pipeline.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 // LTX-2.5 options (auto duration, keyframe slots, decoder)
-                if vm.isLTX25 && vm.sourceAudioPath == nil {
+                if vm.isLTX25 && vm.sourceAudioPath == nil && vm.controlVideoPath == nil {
                     ltx25Section
                 }
 
@@ -350,37 +352,43 @@ struct GenerationView: View {
                 // IC-LoRA selection + strengths (only in IC-LoRA mode)
                 if vm.controlVideoPath != nil {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Control type")
-                                .font(.subheadline)
-                            Spacer()
-                            Picker("", selection: $vm.controlType) {
-                                ForEach(ControlType.allCases) { t in
-                                    Text(t.label).tag(t)
+                        // Edges, pose and depth are for Union Control, which only exists for LTX-2.3
+                        if !vm.isLTX25 {
+                            HStack {
+                                Text("Control type")
+                                    .font(.subheadline)
+                                Spacer()
+                                Picker("", selection: $vm.controlType) {
+                                    ForEach(ControlType.allCases) { t in
+                                        Text(t.label).tag(t)
+                                    }
                                 }
+                                .pickerStyle(.menu)
+                                .frame(maxWidth: 220)
                             }
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: 220)
+                            Text(controlTypeHelp)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(controlTypeHelp)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                         HStack {
                             Text("IC-LoRA")
                                 .font(.subheadline)
                             Spacer()
                             Picker("", selection: $vm.selectedICLoraId) {
-                                Text("Union Control (default)").tag(String?.none)
+                                if vm.selectedICLora == nil {
+                                    Text("Choose…").tag(vm.selectedICLoraId)
+                                }
                                 ForEach(vm.availableICLoras) { lora in
-                                    Text(lora.name).tag(Optional(lora.id))
+                                    Text(lora.downloaded ? lora.name : "\(lora.name) (\(lora.sizeLabel) to download)")
+                                        .tag(Optional(lora.id))
                                 }
                             }
                             .pickerStyle(.menu)
                             .frame(maxWidth: 220)
                         }
-                        if vm.availableICLoras.isEmpty {
-                            Text("No extra IC-LoRAs downloaded. Get them in Settings → Models.")
+                        if let lora = vm.selectedICLora {
+                            Text(lora.description)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -548,7 +556,7 @@ struct GenerationView: View {
 
     /// Auto duration only applies to text/image-to-video on LTX-2.5.
     private var autoDurationActive: Bool {
-        vm.isLTX25 && vm.autoDuration && vm.sourceAudioPath == nil
+        vm.isLTX25 && vm.autoDuration && vm.sourceAudioPath == nil && vm.controlVideoPath == nil
     }
 
     // MARK: - Shots (Prompt Relay)

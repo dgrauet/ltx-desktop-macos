@@ -69,7 +69,7 @@ class GenerationViewModel: ObservableObject {
     @Published var controlStrength: Double = 1.0
     @Published var conditioningStrength: Double = 1.0
     @Published var skipStage2: Bool = false
-    /// Downloaded IC-LoRAs available for control generation (nil id = Union-Control default).
+    /// IC-LoRAs made for the selected model, downloaded or not: the backend asks before downloading.
     @Published var availableICLoras: [ModelInfo] = []
     /// Currently selected video model (nil = backend default, LTX-2.3 int8)
     @Published var selectedModel: ModelInfo?
@@ -564,24 +564,27 @@ class GenerationViewModel: ObservableObject {
     /// True when the selected video model is an LTX-2.5 pack.
     var isLTX25: Bool { selectedModel?.isLTX25 ?? false }
 
-    /// Fetch the selected video model (family/capabilities) and the downloaded
-    /// IC-LoRAs (model_type == "ic-lora") for the control-mode picker.
+    var selectedICLora: ModelInfo? { availableICLoras.first { $0.id == selectedICLoraId } }
+
+    /// Fetch the selected video model (family/capabilities) and the IC-LoRAs made for it
+    /// (model_type == "ic-lora") for the control-mode picker.
     func loadModelContext(service: BackendService) async {
         do {
             let response = try await service.listModels()
             selectedModel = response.models.first {
                 $0.modelType == "video_generator" && $0.hfRepo == response.selectedVideoModel
             }
-            if isLTX25, controlVideoPath != nil {
-                controlVideoPath = nil  // IC-LoRA is not available on LTX-2.5
+            if isLTX25 {
+                controlType = .raw  // edges, pose and depth are for Union Control, which is LTX-2.3 only
             }
             if !isLTX25, pipelineType == "dfr" {
                 pipelineType = "distilled"  // DFR is LTX-2.5 only
             }
-            availableICLoras = response.models.filter { $0.modelType == "ic-lora" && $0.downloaded }
-            // Drop a stale selection if that IC-LoRA is no longer present.
-            if let sel = selectedICLoraId, !availableICLoras.contains(where: { $0.id == sel }) {
-                selectedICLoraId = nil
+            let family = selectedModel?.family ?? "2.3"
+            availableICLoras = response.models.filter { $0.modelType == "ic-lora" && $0.family == family }
+            // Replace a selection made for the other family.
+            if selectedICLora == nil {
+                selectedICLoraId = (availableICLoras.first { $0.downloaded } ?? availableICLoras.first)?.id
             }
         } catch {
             // Silently fail — best-effort.
