@@ -22,13 +22,17 @@ Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local infe
 ### LTX-2.5 (supported since 2026-09-24, ltx-2-mlx ≥0.15)
 - 22B DiT, joint audio+video; **Gemma 4 12B text encoder embedded in the pack** (`gemma_model_id` ignored). Pack family auto-detected (`embedded_config.json` → `transformer.ff_bias: false`) — `engine/model_family.py` mirrors the lib's `is_ltx25_pack` without importing MLX.
 - New: native multishot (write shots in order in one prompt), **auto-duration** DurationHead (`num_frames=AutoDuration`, 1–20 s), **generated keyframe slots** (`generated_keyframes`, fast motion), **diffusion video decoder** (`pipe.video_decoder="diffusion"`, experimental, ~22 GB at 1152×768×25), **DFR** (`pipeline_type="dfr"`, lib `DFRPipeline`, experimental "max detail": distilled flow + gated detailing IC-LoRA `Lightricks/LTX-2.5-22b-IC-LoRA-Pixel-Spatial-Upscaler`, optional full-res spatial pass and 0–2 temporal ×2 rounds → output fps × 2ⁿ; no CFG/negative/TeaCache/keyframe slots; Shots incompatible with rounds).
-- **Not on 2.5**: IC-LoRA, TeaCache, LoRA training (trainer 2.3-only), and any library LoRA (all target 2.3). The API returns 400; the UI hides them. Prompt enhancement still works (the app uses a standalone Gemma 3).
+- **Not on 2.5**: TeaCache, LoRA training (trainer 2.3-only), and any library LoRA (all target 2.3). The API returns 400; the UI hides them. Prompt enhancement still works (the app uses a standalone Gemma 3).
+- **IC-LoRAs exist for 2.3 and 2.5, and each works with one family only.** Every catalog entry names its `family`; `main._ic_lora_error` refuses a wrong pair, when the request arrives and again when the queued job starts, and `_require_models(ic_lora=…)` asks before downloading a missing one. The mode needs only the base files of a pack. Union Control (edges, pose, depth) is 2.3 only. Not in the catalog: Alpha-Gen (needs an empty prompt) and SDR-To-HDR (own library pipeline).
 - q8 transformer ≈ 19 GB → **low-RAM streaming forced on Macs < 64 GB** (`_apply_family_rules`). Verified 32 GB: q4 distilled 768×512×25 in ~2 min.
 - HF repos `dgrauet/ltx-2.5-mlx-q8` (~75 GB) / `-q4` (~47 GB) are **gated** (token + licence). Existing packs can be registered as **local models** (`POST /api/v1/models/local`, stored in `~/.ltx-desktop/local_models.json`; never deleted from disk).
 - The model picked in Settings is saved in `~/.ltx-desktop/selected_model.json`. Read it through `main._current_video_model()`: when it is missing from disk, another model on disk is used instead of downloading the default q8.
 - Models are stored in the HF cache, or in the folder picked in Settings (`backend/models_folder.py`, `PUT /api/v1/models/folder`, saved in `~/.ltx-desktop/models_folder.json`). Read the location from `huggingface_hub.constants.HF_HUB_CACHE` at each call, never from a hardcoded `~/.cache/huggingface`: it changes while the app runs.
 - **Never download without the user's agreement.** The library downloads the whole repo of any repo ID it is given, so every route that runs a model calls `main._require_models(mode)`: 428 with the missing models, their size and the free space, which the app turns into a confirmation (`downloadConfirmation` in Swift).
 - **Only the files a mode uses are downloaded** (`backend/engine/model_files.py`: files and sizes per repo): base files first (2.3 q8 29.8 GB of 87.5, q4 20.5 GB of 59.7), then the dev transformer and the stage 2 LoRA when a mode needs them (`parts_for`). They are downloaded at the revision already on disk, since each revision has its own folder. A new mode or a library upgrade that opens another file needs a change there; check with a real run on a cache that holds only these files.
+- Large files can be in `hub/blobs`, a store shared by all repos (huggingface_hub ≥ 1.32, used by the app too): `models--*/blobs` then holds links to it. Delete through `ModelDownloadManager.delete_model`, never with a bare `rmtree` of `models--*`, which leaves those files on disk. Do not use `scan_cache_dir()` for it: it raises on the `._` files of exFAT drives and skips repos with a broken link. A fake store in a test needs the marker, the `.refs` list and 64-character names (`tests/hf_cache.py`, `put_shared`), or the library keeps every file.
+- Download progress comes from the `tqdm_class` hook of `snapshot_download` (`backend/engine/download_progress.py`); the total and the files already on disk come from a dry run of the same request. The hook has two byte counters, written and received: with Xet the first one moves late and the second one can end lower, so both are needed.
+- An interrupted file is never resumed (huggingface_hub ≥ 1.20): the app deletes the `*.incomplete` files at startup and before a new download of the same repo. Take the library's lock before deleting one, because a running download, even of another tool, holds it.
 
 ### MLX on Apple Silicon
 - Unified CPU/GPU memory — no data copying
@@ -90,6 +94,7 @@ POST /api/v1/generate/ic-lora
 ```
 GET  /api/v1/training/datasets           POST /api/v1/training/datasets
 GET  /api/v1/training/datasets/{id}      DELETE /api/v1/training/datasets/{id}
+GET  /api/v1/training/datasets/{id}/memory-warning
 POST /api/v1/training/preflight          POST /api/v1/training/runs
 GET  /api/v1/training/runs               GET  /api/v1/training/runs/{run_id}
 DELETE /api/v1/training/runs/{run_id}    POST /api/v1/training/runs/{run_id}/cancel
@@ -99,10 +104,19 @@ WS   /ws/progress/{job_id}
 Memory on 32 GB Macs (measured): LoRA training of the 2.3 model OOMs at the first step with
 25-frame clips, on q4 and q8 alike (jetsam SIGKILL 137 masked by the memory compressor; not
 the GPU watchdog). Clips of **17 frames** (temporal latent 3) peak at ~13 GB and complete.
-`mx.get_peak_memory()` over-reports ~6× during training: follow `vm_stat` (compressed + free)
-instead. Generating with a LoRA on the q8 model peaks at ~34 GB while fusing (crash in the
-generation subprocess, backend survives): use q4 for LoRA generations. On q4 the library applies
-LoRAs unfused since 0.19.0; before, fusing them into the q4 weights erased most of their effect.
+Do not trust `mx.get_peak_memory()` during training: use the footprint of the process
+(`memory_manager.process_peak_footprint_gb()`, Metal and compressed memory included) or
+`vm_stat`. The trainer's `stats.peak_memory_gb` is another figure: memory in use before the
+first step, then every 200 steps. The preflight says "oom" only when its subprocess was killed;
+a run that completed is "ok" or "risky". The app warns, without blocking, when clips have more
+than 17 frames on 32 GB or less.
+
+Fusing a LoRA into the q8 model peaked at ~34 GB (measured before ltx-2-mlx 0.19, crash in the
+generation subprocess, backend survives). Below 48 GB the app therefore sets
+`LTX2_LORA_MODE=unfused` for the subprocess (`mlx_runner.lora_env`), except with low-RAM
+streaming; a value already in the environment wins. The q8 peak without fusion is not measured
+yet. On q4 the library applies LoRAs unfused since 0.19.0; before, fusing them into the q4
+weights erased most of their effect.
 
 ### Untested (code exists, no end-to-end verification with real LoRAs)
 ```
@@ -208,7 +222,7 @@ Example:
 - Dependencies: see `backend/pyproject.toml`
 
 ### Swift (frontend)
-- SwiftUI (not UIKit), MVVM, Swift 5.9+, macOS 26.0+ (the bundled ffmpeg and MLX are built for it)
+- SwiftUI (not UIKit), MVVM, Swift 5.9+, macOS 26.2+ (the MLX wheels tagged `macosx_26_0` are built for 26.2, see ml-explore/mlx#4525)
 - Combine for reactive flow, async/await for backend communication
 
 ### General
@@ -238,4 +252,5 @@ Example:
 8. **1920×1080 untested on 32GB** — max verified resolution is 1280×704
 9. **Generation ↔ training are mutually exclusive** — both paths acquire the `threading.Lock`-guarded `ExclusionLock`; concurrent attempts return 409. Never bypass this lock.
 10. **macOS GPU watchdog** — sustained Metal work (training steps, full generation) can be SIGKILL'd when another GPU/display app is active. `engine/__init__.py` sets `AGX_RELAX_CDM_CTXSTORE_TIMEOUT=1` for the backend and all its subprocesses, which avoids most kills; set it to another value in the environment to opt out. The training supervisor retries once. Advise users to close Xcode-debugged apps, games, and screen-recording tools before training.
-11. **`mx.get_peak_memory()` is unreliable during training** — reports ~6–7× the actual RSS on 32GB (MLX accounting artifact). Do not surface it as "RAM needed"; use process RSS or system available memory instead.
+11. **`mx.get_peak_memory()` is unreliable during training** — it read ~6–7× the RSS on 32GB, and RSS itself leaves out Metal buffers (0.03 GB for a 0.5 GB array, footprint 0.52 GB), so the real gap is unknown. Show neither as "RAM needed": use the process footprint (`process_peak_footprint_gb()`) or system available memory.
+12. **Retake and extend must not call `pipeline.load()`** — it loads the distilled transformer, and `RetakePipeline` then keeps it instead of loading the dev one that these guided modes need.

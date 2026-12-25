@@ -10,7 +10,7 @@ This is the native macOS SwiftUI application for LTX Desktop. It communicates wi
 
 - SwiftUI (not UIKit)
 - Swift 5.9+
-- macOS 26.0+ (Tahoe) deployment target
+- macOS 26.2+ (Tahoe) deployment target
 - MVVM architecture
 - Combine for reactive data flow
 - Async/await for backend communication

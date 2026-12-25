@@ -14,7 +14,7 @@ Must be idempotent (safe to re-run). Checks and installs:
 #!/bin/bash
 set -e
 
-# 1. Check macOS version (>= 26.0 Tahoe)
+# 1. Check macOS version (>= 26.2 Tahoe, same value as MACOSX_DEPLOYMENT_TARGET)
 # 2. Check/install Homebrew
 # 3. Check/install Python 3.12+ via brew
 # 4. Check/install uv (Python package manager)
@@ -62,6 +62,13 @@ set -e
 - Don't start a second backend if one is already running (check port 8000)
 - Clean shutdown on Ctrl+C
 - Print the backend URL and health check status
+
+### check-min-macos.sh — Minimum macOS of the Bundle
+
+Called by `bundle-app.sh`, so by the release workflow too. Fails when a binary of the app bundle
+needs a newer macOS than `LSMinimumSystemVersion`. On a Mac newer than the CI runner, Homebrew's
+ffmpeg makes it fail: `LTX_ALLOW_NEWER_MACOS=1 bash scripts/build-release.sh` builds anyway, for a
+DMG that is never published.
 
 ## All Scripts Must
 
