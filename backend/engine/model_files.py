@@ -98,6 +98,8 @@ def parts_for(mode: str, *, low_ram: bool) -> tuple[str, ...]:
         return (DEV,)
     if mode in ("two-stage", "two-stage-hq", "a2v"):
         return (DEV,) if low_ram else (DEV, LORA)
+    # ic-lora included, on 2.3 and 2.5: both stages run the distilled transformer. The IC-LoRA
+    # itself is a model of its own.
     return ()
 
 

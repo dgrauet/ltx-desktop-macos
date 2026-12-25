@@ -39,6 +39,7 @@ EXTRAS = {
     "/api/v1/generate/extend": 1,
 }
 EXTRA_GB = {route: 20.6 + (7.61 if n == 2 else 0) for route, n in EXTRAS.items()}
+EXTRA_GB["/api/v1/generate/ic-lora"] = 0.65  # its default LoRA
 client = TestClient(main.app)
 
 
@@ -106,6 +107,8 @@ def test_nothing_on_disk_refuses_every_route(route: str, body: dict, submitted: 
     r = client.post(route, json=body)
     extra_ids = ("ltx-2.3-mlx-q8:dev", "ltx-2.3-mlx-q8:lora")[:EXTRAS.get(route, 0)]
     extras = {i: False for i in extra_ids}
+    if "ic-lora" in route:
+        extras["ltx-2.3-ic-lora-union-control"] = False
     assert _missing(r) == {"ltx-2.3-mlx-q8": False, "gemma-3-12b-it-4bit": False, **extras}
     detail = r.json()["detail"]
     assert detail["free_gb"] == 250.0

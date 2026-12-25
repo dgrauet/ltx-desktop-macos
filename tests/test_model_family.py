@@ -60,7 +60,8 @@ def test_family_from_repo_name() -> None:
 def test_capabilities() -> None:
     c23, c25 = capabilities(FAMILY_23), capabilities(FAMILY_25)
     assert c23["ic_lora"] and c23["training"] and not c23["auto_duration"]
-    assert not c25["ic_lora"] and not c25["training"] and c25["auto_duration"]
+    assert c25["ic_lora"] and not c25["training"] and c25["auto_duration"]
+    assert c23["loras"] and not c25["loras"]
     assert c23["enhance"] and c25["enhance"]
     c23["ic_lora"] = False
     assert capabilities(FAMILY_23)["ic_lora"]
