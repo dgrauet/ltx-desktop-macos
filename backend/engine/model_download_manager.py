@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from huggingface_hub import constants
+from huggingface_hub import DeleteCacheStrategy, constants
 
 from engine import local_models, model_files
 from engine.model_family import FAMILY_23, FAMILY_25, capabilities, detect_family
@@ -204,21 +204,27 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
 ]
 
 
-def _dir_size_gb(*paths: Path) -> float:
-    """Space used by directories, in decimal GB like Finder.
+def _real_files(*paths: Path) -> dict[Path, int]:
+    """Size of the real files behind everything in some directories, links followed.
 
-    Each file counts once: the HF cache links every snapshot file to a blob, and a registered
-    local pack can be a folder of that cache.
+    Each file is there once: the HF cache links every snapshot file to a blob, which can itself be
+    a link to a store shared by all repos, and a registered local pack can be a folder of that
+    cache.
     """
-    sizes: dict[tuple[int, int], int] = {}
+    files: dict[tuple[int, int], tuple[Path, int]] = {}
     for path in paths:
         if not path.exists():
             continue
         for f in path.rglob("*"):
             if f.is_file():
                 stat = f.stat()
-                sizes[stat.st_dev, stat.st_ino] = stat.st_size
-    return sum(sizes.values()) / 1e9
+                files[stat.st_dev, stat.st_ino] = (f.resolve(), stat.st_size)
+    return dict(files.values())
+
+
+def _dir_size_gb(*paths: Path) -> float:
+    """Space used by directories, in decimal GB like Finder."""
+    return sum(_real_files(*paths).values()) / 1e9
 
 
 def _ignore_already_deleted(function: Any, path: str, error: BaseException) -> None:
@@ -230,6 +236,24 @@ def _ignore_already_deleted(function: Any, path: str, error: BaseException) -> N
 def _repo_cache_dir(repo: str) -> Path:
     """Folder of a HF repo in the models folder, which can change while the app runs."""
     return Path(constants.HF_HUB_CACHE) / ("models--" + repo.replace("/", "--"))
+
+
+def _delete_repo_blobs(repo_dir: Path) -> None:
+    """Delete the files of a HF repo, and those of the shared store that no other repo uses.
+
+    Recent ``hf`` versions keep large files in ``hub/blobs``, for all repos, with a list of the
+    repos that use each one. The library checks that list under a lock, and keeps a file when in
+    doubt. Its strategy is built by hand because ``scan_cache_dir().delete_revisions()`` refuses
+    repos with a broken link, and fails on the ``._`` files of exFAT drives.
+    """
+    DeleteCacheStrategy(
+        expected_freed_size=0,
+        blobs=frozenset(repo_dir.glob("blobs/[!.]*")),
+        refs=frozenset(),
+        repos=frozenset(),
+        snapshots=frozenset(),
+        cache_dir=repo_dir.parent,
+    ).execute()
 
 
 def _is_downloaded(model_def: dict[str, Any]) -> bool:
@@ -541,7 +565,7 @@ class ModelDownloadManager:
             return self._downloads.get(download_id)
 
     def delete_model(self, model_id: str) -> float:
-        """Delete a downloaded model from disk.
+        """Delete a downloaded model from disk, except the files another repo also uses.
 
         Args:
             model_id: The model to delete.
@@ -570,7 +594,9 @@ class ModelDownloadManager:
         if not check_path.exists():
             raise FileNotFoundError(f"Model not found on disk: {model_id}")
 
-        freed = _dir_size_gb(check_path)
+        files = _real_files(check_path)
+        _delete_repo_blobs(check_path)
         shutil.rmtree(check_path, onexc=_ignore_already_deleted)
+        freed = sum(size for f, size in files.items() if not f.exists()) / 1e9
         log.info("Deleted model %s at %s, freed %.2f GB", model_id, check_path, freed)
         return freed

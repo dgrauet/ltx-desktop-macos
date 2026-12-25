@@ -28,3 +28,27 @@ def put_video_model(repo: str, *parts: str) -> Path:
     snapshot = put(repo, *names)
     (snapshot / "config.json").write_text("{}")
     return snapshot
+
+
+def put_shared(repo: str, name: str, digest: str, size: int) -> Path:
+    """Add a file kept in the store shared by all repos, as recent ``hf`` versions do.
+
+    Returns the file in the store. It is sparse: it takes no space on the developer's disk.
+    """
+    snapshot = put(repo)
+    root = snapshot.parent.parent
+    hub = root.parent
+    shared = hub / "blobs" / digest[:2] / digest
+    shared.parent.mkdir(parents=True, exist_ok=True)
+    (hub / "blobs" / ".huggingface-shared-blobs").write_text("1\n")
+    with shared.open("wb") as f:
+        f.truncate(size)
+    shared.with_name(f"{digest}.lock").touch()
+    link = root / "blobs" / f"etag-{digest[:8]}"
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(f"../../blobs/{digest[:2]}/{digest}")
+    with shared.with_name(f"{digest}.refs").open("a") as refs:
+        refs.write(f"{link.relative_to(hub)}\n")
+    (snapshot / name).unlink(missing_ok=True)
+    (snapshot / name).symlink_to(f"../../blobs/{link.name}")
+    return shared
