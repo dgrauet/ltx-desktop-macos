@@ -16,8 +16,9 @@ permissions:
 jobs:
   build-mac-dmg:
     name: Build macOS DMG
-    # Homebrew's ffmpeg is built for the runner's macOS: a newer runner would silently raise the
-    # minimum version of the app above MACOSX_DEPLOYMENT_TARGET. Change both together.
+    # Homebrew's ffmpeg is built for the runner's macOS: a newer runner raises the
+    # minimum version of the app above MACOSX_DEPLOYMENT_TARGET, and bundle-app.sh then fails
+    # (check-min-macos.sh). Change both together.
     runs-on: macos-26
 
     steps:

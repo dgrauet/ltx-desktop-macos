@@ -191,5 +191,8 @@ verify_bundle_is_self_contained
 
 echo "Bundled $(find "$LIB_DIR" -type f | wc -l | tr -d ' ') dylibs for ffmpeg/ffprobe"
 
+echo "Checking the minimum macOS of the bundled binaries..."
+bash "$SCRIPT_DIR/check-min-macos.sh" "$APP_PATH"
+
 echo "Bundle complete: $APP_PATH"
 du -sh "$RESOURCES/python" "$RESOURCES/backend" "$RESOURCES/bin" "$RESOURCES/lib" 2>/dev/null || true
