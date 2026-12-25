@@ -2108,6 +2108,21 @@ async def put_training_manifest(dataset_id: str, req: PutManifestRequest):
     return {"ok": True, "warnings": warnings, "violations": violations}
 
 
+@app.get("/api/v1/training/datasets/{dataset_id}/memory-warning")
+async def training_memory_warning(dataset_id: str):
+    """Tell whether the clips of a dataset are probably too long to train on this Mac.
+
+    Args:
+        dataset_id: Dataset to check.
+
+    Returns:
+        JSON with the warning, or null.
+    """
+    dataset_id = _safe_dataset_id(dataset_id)
+    warning = await asyncio.to_thread(dataset_store.memory_warning, dataset_id, _system_ram_gb())
+    return {"warning": warning}
+
+
 @app.delete("/api/v1/training/datasets/{dataset_id}")
 async def delete_training_dataset(dataset_id: str):
     """Delete a training dataset and all its contents.

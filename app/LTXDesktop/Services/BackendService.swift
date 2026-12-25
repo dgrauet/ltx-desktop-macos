@@ -327,6 +327,13 @@ class BackendService: ObservableObject {
         return (warnings: decoded.warnings, violations: decoded.violations)
     }
 
+    /// Why the clips of a dataset are probably too long to train on this Mac, or nil.
+    func trainingMemoryWarning(datasetId: String) async throws -> String? {
+        struct Response: Decodable { let warning: String? }
+        let response: Response = try await get("/api/v1/training/datasets/\(datasetId)/memory-warning")
+        return response.warning
+    }
+
     @discardableResult
     func deleteDataset(id: String) async throws -> SuccessResponse {
         let url = URL(string: "\(baseURL)/api/v1/training/datasets/\(id)")!

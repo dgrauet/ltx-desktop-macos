@@ -5,9 +5,14 @@ import json
 import shutil
 from pathlib import Path
 
-from engine.ffmpeg_utils import probe_frame_count, probe_video_info
+from engine.ffmpeg_utils import has_more_frames_than, probe_frame_count, probe_video_info
 
 MIN_CLIPS = 5
+
+# Measured on one 32 GB Mac with LTX-2.3: clips of 17 frames train, clips of 25 frames run out of
+# memory at the first step.
+LOW_MEMORY_RAM_GB = 32
+LOW_MEMORY_MAX_FRAMES = 17
 
 TRAINING_DIR: Path = Path.home() / ".ltx-desktop" / "training"
 
@@ -156,6 +161,31 @@ def adequacy_warnings(manifest: list[dict]) -> list[str]:
             f"only {len(manifest)} clips (< {MIN_CLIPS}); LoRA quality likely poor"
         )
     return warns
+
+
+def memory_warning(dataset_id: str, ram_gb: float) -> str | None:
+    """Warn when the clips of a dataset are probably too long to train on this Mac.
+
+    Args:
+        dataset_id: Unique identifier for the dataset.
+        ram_gb: Memory of the Mac, 0 if unknown.
+
+    Returns:
+        The warning, or None.
+    """
+    clips = clips_dir(dataset_id)
+    if not 0 < ram_gb <= LOW_MEMORY_RAM_GB or not clips.is_dir():
+        return None
+    files = [f for f in clips.iterdir() if f.is_file()]
+    long = sum(has_more_frames_than(str(f), LOW_MEMORY_MAX_FRAMES) for f in files)
+    if not long:
+        return None
+    # A new dataset, because the prepared files of this one are reused as they are.
+    return (
+        f"{long} of {len(files)} clips have more than {LOW_MEMORY_MAX_FRAMES} frames. "
+        f"With {ram_gb:.0f} GB of memory, training will probably run out of memory at the first "
+        f"step. Cut the clips to {LOW_MEMORY_MAX_FRAMES} frames and add them to a new dataset."
+    )
 
 
 def write_manifest(dataset_dir: str, manifest: list[dict]) -> str:

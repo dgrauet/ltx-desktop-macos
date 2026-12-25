@@ -20,6 +20,9 @@ struct TrainingConfigView: View {
                     }
                     modeSection
                     parametersSection
+                    if let warning = vm.memoryWarning {
+                        memoryWarningBanner(warning)
+                    }
                     preflightSection
                     startSection
                     stabilityNote
@@ -35,6 +38,18 @@ struct TrainingConfigView: View {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(.orange)
             Text("LoRA training needs an LTX-2.3 model. The selected model is LTX-2.5 — pick an LTX-2.3 model in Settings › Models to train.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func memoryWarningBanner(_ warning: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(warning)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }

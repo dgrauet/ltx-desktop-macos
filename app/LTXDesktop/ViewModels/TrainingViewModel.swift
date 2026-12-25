@@ -17,9 +17,18 @@ final class TrainingViewModel: ObservableObject {
     // MARK: - Dataset State
 
     @Published var datasets: [TrainingDataset] = []
-    @Published var selectedDatasetId: String?
+    @Published var selectedDatasetId: String? {
+        didSet {
+            guard selectedDatasetId != oldValue else { return }
+            // Both are about the previous dataset
+            memoryWarning = nil
+            preflight = nil
+        }
+    }
     @Published var manifestRows: [ManifestRow] = []
     @Published var manifestWarnings: [String] = []
+    /// Set when the clips are probably too long to train with the memory of this Mac.
+    @Published var memoryWarning: String?
 
     // MARK: - Run State
 
@@ -117,6 +126,14 @@ final class TrainingViewModel: ObservableObject {
                 errorMessage = "Failed to upload \(url.lastPathComponent): \(error.localizedDescription)"
             }
         }
+        await loadMemoryWarning(using: service)
+    }
+
+    func loadMemoryWarning(using service: BackendService) async {
+        guard let datasetId = selectedDatasetId else { return }
+        let warning = try? await service.trainingMemoryWarning(datasetId: datasetId)
+        // Another dataset may have been selected meanwhile
+        if selectedDatasetId == datasetId { memoryWarning = warning }
     }
 
     /// Reads a sidecar caption file (`<stem>.txt`) next to a dropped clip, if present.

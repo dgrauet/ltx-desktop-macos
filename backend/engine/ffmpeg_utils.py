@@ -157,6 +157,33 @@ def probe_frame_count(video_path: str) -> int:
         return 0
 
 
+def has_more_frames_than(video_path: str, limit: int) -> bool:
+    """Whether a video has more than ``limit`` frames, without decoding the rest of the file.
+
+    Args:
+        video_path: Path to the video file.
+        limit: Number of frames.
+
+    Returns:
+        True if it has more, False if it does not or cannot be read.
+    """
+    try:
+        cmd = [
+            find_ffprobe(),
+            "-v", "error",
+            "-count_frames",
+            "-read_intervals", f"%+#{limit + 1}",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=nb_read_frames",
+            "-of", "csv=p=0",
+            video_path,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        return result.returncode == 0 and int(result.stdout.strip()) > limit
+    except Exception:
+        return False
+
+
 def extract_edges(
     input_path: str, output_path: str, *, low: float = 0.1, high: float = 0.4,
 ) -> None:
