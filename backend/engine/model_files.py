@@ -101,6 +101,11 @@ def parts_for(mode: str, *, low_ram: bool) -> tuple[str, ...]:
     return ()
 
 
+def part_files(repo: str, part: str = "") -> dict[str, float]:
+    """Every file of a part, on this Mac or not, with its size in GB."""
+    return dict(_FILES[repo][part])
+
+
 def cached_snapshot(repo: str) -> Path | None:
     """Folder of the current revision of a repo in the models folder, complete or not."""
     root = Path(constants.HF_HUB_CACHE) / ("models--" + repo.replace("/", "--"))

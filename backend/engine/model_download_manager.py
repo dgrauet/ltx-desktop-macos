@@ -16,6 +16,7 @@ from typing import Any
 from huggingface_hub import DeleteCacheStrategy, constants
 
 from engine import local_models, model_files
+from engine.download_progress import STALLED_AFTER_S, DownloadProgress
 from engine.model_family import FAMILY_23, FAMILY_25, capabilities, detect_family
 
 log = logging.getLogger(__name__)
@@ -381,6 +382,45 @@ def _download_gb(m: dict[str, Any]) -> float:
     return round(sum(model_files.missing_files(m["hf_repo"], m.get("part", "")).values()), 2)
 
 
+def _plan_download(
+    progress: DownloadProgress,
+    model_def: dict[str, Any],
+    request: dict[str, Any],
+    present: list[str],
+) -> None:
+    """Tell the progress how much there is to download, and how much of it is already on disk.
+
+    Asks the library, which knows the exact sizes and the files it can reuse. The catalog, rounded,
+    replaces it when that fails: the download itself then reports what is wrong.
+
+    Args:
+        progress: Progress of this download.
+        model_def: Catalog entry of the model.
+        request: Arguments of the ``snapshot_download`` call.
+        present: Files of the model that are already there, and not in the request.
+    """
+    from huggingface_hub import snapshot_download
+
+    patterns = request["allow_patterns"]
+    if patterns is not None:
+        patterns = [*patterns, *present]
+    try:
+        files = snapshot_download(**{**request, "allow_patterns": patterns}, dry_run=True)
+        total = sum(f.file_size or 0 for f in files)
+        cached = sum(f.file_size or 0 for f in files if f.is_cached)
+        if total == 0:
+            raise ValueError("the Hub gave no file size")
+    except Exception as e:
+        log.warning("Sizes of %s from the catalog: %s", model_def["hf_repo"], e)
+        left = _download_gb(model_def)
+        size = left
+        if "size_gb" not in model_def:
+            parts = model_files.part_files(model_def["hf_repo"], model_def.get("part", ""))
+            size = sum(parts.values())
+        total, cached = round(size * 1e9), round((size - left) * 1e9)
+    progress.set_plan(total=total, present=cached)
+
+
 def _find(model_id: str) -> dict[str, Any] | None:
     for m in [*_KNOWN_MODELS, *_extras(), *_local_entries()]:
         if m["id"] == model_id:
@@ -474,15 +514,15 @@ class ModelDownloadManager:
                 "download_id": download_id,
                 "model_id": model_id,
                 "status": "pending",
-                "progress": 0.0,
                 "error": None,
+                "progress": DownloadProgress(),
             }
 
     def download_model(self, download_id: str, model_id: str) -> None:
         """Download a model from HuggingFace Hub. Blocking call.
 
-        Updates download progress in self._downloads. Uses huggingface_hub
-        snapshot_download with standard HF cache.
+        Uses huggingface_hub snapshot_download with the current models folder. Files completed by
+        an earlier attempt are kept; the library starts an interrupted file again.
 
         Args:
             download_id: Tracking ID for progress updates.
@@ -498,26 +538,34 @@ class ModelDownloadManager:
 
         with self._lock:
             self._downloads[download_id]["status"] = "downloading"
-            self._downloads[download_id]["progress"] = 0.05
+            progress: DownloadProgress = self._downloads[download_id]["progress"]
 
         try:
             from huggingface_hub import snapshot_download
 
             hf_repo = model_def["hf_repo"]
-
-            with self._lock:
-                self._downloads[download_id]["progress"] = 0.1
-
             allow_patterns = model_def.get("hf_allow_patterns")
             revision = None
+            present: list[str] = []
             if model_def["model_type"] in ("video_generator", "extra"):
-                missing = model_files.missing_files(hf_repo, model_def.get("part", ""))
+                part = model_def.get("part", "")
+                missing = model_files.missing_files(hf_repo, part)
                 allow_patterns = [*missing, *model_files.SMALL_FILES]
                 # Stay on the revision already there: a newer one gets its own folder, without the
                 # files downloaded before, even when only the model card changed.
                 snapshot = model_files.cached_snapshot(hf_repo)
-                revision = snapshot.name if snapshot else None
-            snapshot_download(repo_id=hf_repo, revision=revision, allow_patterns=allow_patterns)
+                if snapshot:
+                    revision = snapshot.name
+                    names = model_files.part_files(hf_repo, part)
+                    present = [name for name in names if (snapshot / name).is_file()]
+            request = {
+                "repo_id": hf_repo,
+                "revision": revision,
+                "allow_patterns": allow_patterns,
+                "tqdm_class": progress.tqdm_class(),
+            }
+            _plan_download(progress, model_def, request, present)
+            snapshot_download(**request)
 
             # Verify the download is complete (safetensors files exist in snapshot)
             if not _is_downloaded(model_def):
@@ -527,9 +575,9 @@ class ModelDownloadManager:
                     "download it again."
                 )
 
+            progress.finish()
             with self._lock:
                 self._downloads[download_id]["status"] = "completed"
-                self._downloads[download_id]["progress"] = 1.0
 
             log.info("Download %s completed: %s", download_id, model_id)
 
@@ -562,7 +610,19 @@ class ModelDownloadManager:
             Download status dict or None if unknown.
         """
         with self._lock:
-            return self._downloads.get(download_id)
+            download = self._downloads.get(download_id)
+            if download is None:
+                return None
+            status = {**download, **download["progress"].snapshot(), "waiting": False}
+            if download["status"] not in ("pending", "downloading"):
+                return {**status, "speed_bytes_per_s": 0.0, "eta_s": None, "stalled_s": None}
+            if status["stalled_s"] is not None and any(
+                other["status"] == "downloading" and other["progress"].silence_s() < STALLED_AFTER_S
+                for other in self._downloads.values()
+            ):
+                # The connection works: hf_xet gives it to one download before the other.
+                status |= {"stalled_s": None, "waiting": True}
+            return status
 
     def delete_model(self, model_id: str) -> float:
         """Delete a downloaded model from disk, except the files another repo also uses.
