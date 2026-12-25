@@ -16,13 +16,14 @@ echo -e "${BLUE}║   LTX Desktop macOS — Environment Setup  ║${NC}"
 echo -e "${BLUE}╚══════════════════════════════════════════╝${NC}"
 echo ""
 
-# 1. Check macOS version >= 26.0 (Tahoe)
+# 1. Check macOS version. Same value as MACOSX_DEPLOYMENT_TARGET: the MLX wheel for macOS 26
+#    is built for 26.2, although its tag says 26.0.
+MIN_MACOS="26.2"
 echo -e "${BLUE}Checking macOS version...${NC}"
 MACOS_VERSION=$(sw_vers -productVersion)
-MACOS_MAJOR=$(echo "$MACOS_VERSION" | cut -d. -f1)
-if [ "$MACOS_MAJOR" -lt 26 ]; then
-    echo -e "${RED}✗ macOS $MACOS_VERSION detected. Minimum required: macOS 26.0 (Tahoe).${NC}"
-    echo -e "${RED}  The app is built for macOS 26.0+. Please update your system.${NC}"
+if [ "$(printf '%s\n' "$MIN_MACOS" "$MACOS_VERSION" | sort -V | head -1)" != "$MIN_MACOS" ]; then
+    echo -e "${RED}✗ macOS $MACOS_VERSION detected. Minimum required: macOS $MIN_MACOS (Tahoe).${NC}"
+    echo -e "${RED}  The app is built for macOS $MIN_MACOS+. Please update your system.${NC}"
     exit 1
 fi
 echo -e "${GREEN}✓ macOS $MACOS_VERSION${NC}"
