@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.4...v0.2.5) (2026-12-25)
+
+
+### Features
+
+* **ic-lora:** add the ltx-2.5 ic-loras published by lightricks ([#34](https://github.com/dgrauet/ltx-desktop-macos/issues/34)) ([f12ab3a](https://github.com/dgrauet/ltx-desktop-macos/commit/f12ab3a9c489fbd73a66f44f2da823bf7161d2d5))
+* **models:** show the real progress of downloads and free all their disk space ([#29](https://github.com/dgrauet/ltx-desktop-macos/issues/29)) ([564646b](https://github.com/dgrauet/ltx-desktop-macos/commit/564646b1646dfafeaf5aff71dfcf198c2d138ad4))
+
+
+### Bug Fixes
+
+* **app:** require macos 26.2, the version the bundled mlx is built for ([#32](https://github.com/dgrauet/ltx-desktop-macos/issues/32)) ([01cce50](https://github.com/dgrauet/ltx-desktop-macos/commit/01cce5023e33ea7fbc7930612079ba716bf2eea9))
+* avoid running out of memory with loras and check training memory correctly ([#30](https://github.com/dgrauet/ltx-desktop-macos/issues/30)) ([b75eb3b](https://github.com/dgrauet/ltx-desktop-macos/commit/b75eb3b2b0721c7baadf6d158fc50b562955659d))
+* **backend:** update packages with known vulnerabilities ([#27](https://github.com/dgrauet/ltx-desktop-macos/issues/27)) ([813bd70](https://github.com/dgrauet/ltx-desktop-macos/commit/813bd706bf1f5f9da71a0290bc4ec59226122746))
+* **editor:** keep clip volumes, show rotated clips and fit small windows ([#31](https://github.com/dgrauet/ltx-desktop-macos/issues/31)) ([7d0d76b](https://github.com/dgrauet/ltx-desktop-macos/commit/7d0d76b47dd3576ac6692f41d177226f1631a8a3))
+* **generation:** run retake and extend on the dev transformer ([#33](https://github.com/dgrauet/ltx-desktop-macos/issues/33)) ([a8eaf39](https://github.com/dgrauet/ltx-desktop-macos/commit/a8eaf394c01ff4b84afdcd0e7eceb2372f695382))
+
 ## [0.2.4](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.3...v0.2.4) (2026-12-23)
 
 
