@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from engine import model_files
+from engine.memory_manager import system_ram_gb
 
 
 log = logging.getLogger(__name__)
@@ -116,6 +117,34 @@ class EtaTracker:
 def preview_enabled(low_ram: bool) -> bool:
     """Progressive previews keep the VAE decoder resident, which defeats low-RAM block streaming."""
     return not low_ram and os.environ.get("LTX_PREVIEW", "1") != "0"
+
+
+# Fusing a LoRA into the int8 LTX-2.3 model peaked at about 34 GB (measured before ltx-2-mlx 0.19)
+# and macOS needs about 4 GB: only Macs from this size keep the library's choice.
+_LORA_FUSE_RAM_GB = 48
+
+
+def lora_env(has_lora: bool, low_ram: bool) -> dict[str, str]:
+    """Environment that keeps LoRAs from being fused into the model when memory is short.
+
+    By default the library fuses LoRAs into int8 and bf16 models, and rewriting every weight takes
+    memory on top of the model. Unfused, the weights stay as they are and the LoRA is applied next
+    to them, which costs the size of the LoRA in memory and a few percent of time. The library
+    already does this for int4 models.
+
+    Args:
+        has_lora: The run applies a LoRA or an IC-LoRA.
+        low_ram: Block streaming, which never fuses more than one block at a time.
+
+    Returns:
+        The variable to add, or nothing. A value set by the user wins.
+    """
+    if not has_lora or low_ram or os.environ.get("LTX2_LORA_MODE"):
+        return {}
+    if system_ram_gb() >= _LORA_FUSE_RAM_GB:
+        return {}
+    log.info("Less than %d GB of memory: LoRAs are applied without fusing them", _LORA_FUSE_RAM_GB)
+    return {"LTX2_LORA_MODE": "unfused"}
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +409,11 @@ async def run_mlx_generation(
         cmd.extend(["--preview-dir", preview_dir])
 
     # Launch subprocess — ensure ffmpeg is findable (Xcode strips PATH)
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {
+        **os.environ,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        **lora_env(bool(lora_args or ic_lora_path), low_ram),
+    }
     path = env.get("PATH", "")
     for extra in ("/opt/homebrew/bin", "/usr/local/bin"):
         if extra not in path:

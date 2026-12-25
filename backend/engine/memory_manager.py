@@ -6,8 +6,10 @@ to prevent Metal buffer fragmentation across repeated generations.
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import logging
+import os
 import platform
 import subprocess
 
@@ -102,6 +104,30 @@ def reset_peak_memory() -> None:
     """Reset the peak memory counter for per-generation tracking."""
     if _MLX_AVAILABLE:
         mx.reset_peak_memory()
+
+
+# proc_pid_rusage(): flavor and field position in struct rusage_info_v4 (<sys/resource.h>)
+_RUSAGE_INFO_V4 = 4
+_LIFETIME_MAX_PHYS_FOOTPRINT = 30
+
+
+def process_peak_footprint_gb() -> float:
+    """Largest memory footprint of this process since it started, as counted by macOS.
+
+    The same figure as "Memory" in Activity Monitor. Unlike the resident size, it includes Metal
+    buffers and compressed memory. Unlike ``mx.get_peak_memory()``, it is not inflated by training.
+
+    Returns:
+        The peak in GB, or 0.0 if macOS does not give it.
+    """
+    try:
+        info = (ctypes.c_uint64 * 64)()  # larger than the struct
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+        if libproc.proc_pid_rusage(os.getpid(), _RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
+            return 0.0
+        return info[_LIFETIME_MAX_PHYS_FOOTPRINT] / (1024**3)
+    except (OSError, AttributeError):
+        return 0.0
 
 
 def increment_generation_count() -> None:
@@ -255,6 +281,16 @@ def _resume_queue(job_queue: object) -> None:
 
 # --- Singleton monitor instance ---
 memory_pressure_monitor = MemoryPressureMonitor()
+
+
+def system_ram_gb() -> float:
+    """Memory installed in this Mac in GB, or 0.0 if macOS does not give it."""
+    try:
+        return int(subprocess.run(
+            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True,
+        ).stdout.strip()) / (1024**3)
+    except Exception:
+        return 0.0
 
 
 def _get_system_available_memory_gb() -> float:

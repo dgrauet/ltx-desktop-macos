@@ -38,9 +38,15 @@ def parse_line(line: str) -> dict | None:
     return None
 
 
+def was_killed(returncode: int | None) -> bool:
+    """Whether a runner was killed (SIGKILL), which is what macOS does when memory runs out."""
+    return returncode in (-9, 137)
+
+
 def preflight_verdict(peak_gb: float, available_gb: float) -> str:
-    if peak_gb < 0.60 * available_gb:
-        return "ok"
-    if peak_gb < available_gb:
-        return "risky"
-    return "oom"
+    """Verdict for a check whose steps completed: "ok" or "risky".
+
+    "oom" is for a check that was killed. A completed one can peak above the memory that was
+    available, because macOS compresses the memory of other apps to make room.
+    """
+    return "ok" if peak_gb < 0.60 * available_gb else "risky"

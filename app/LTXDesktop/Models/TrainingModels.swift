@@ -32,7 +32,8 @@ struct TrainingRun: Identifiable, Codable {
         case runId = "run_id"
         case datasetId = "dataset_id"
         case status
-        case peakMemGb = "peak_mem_gb"
+        // Runs made before this key have "peak_mem_gb", a figure too high to be shown
+        case peakMemGb = "peak_footprint_gb"
         case loraPath = "lora_path"
         case createdAt = "created_at"
     }
@@ -62,7 +63,8 @@ struct TrainingConfigRequest: Codable {
 
 struct PreflightResult: Codable {
     let verdict: String
-    let peakGb: Double
+    /// Nil when macOS killed the check ("oom").
+    let peakGb: Double?
 
     enum CodingKeys: String, CodingKey {
         case verdict

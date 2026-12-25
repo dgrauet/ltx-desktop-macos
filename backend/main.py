@@ -30,6 +30,7 @@ import preset_manager
 import training_store
 from engine.lora_manager import LoRAManager
 from engine.memory_manager import aggressive_cleanup, get_memory_stats, memory_pressure_monitor
+from engine.memory_manager import system_ram_gb as _system_ram_gb
 from engine.mlx_runner import (
     DEFAULT_MODEL_REPO,
     get_model_repo,
@@ -934,15 +935,6 @@ def _check_training_lock() -> None:
 
 # LTX-2.5 transformers are ~19 GB at q8: below this much RAM, force block streaming
 _LTX25_FULL_RAM_GB = 64
-
-
-def _system_ram_gb() -> float:
-    try:
-        return int(subprocess.run(
-            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True,
-        ).stdout.strip()) / (1024**3)
-    except Exception:
-        return 0.0
 
 
 def _current_video_model() -> str | None:
@@ -2115,6 +2107,21 @@ async def put_training_manifest(dataset_id: str, req: PutManifestRequest):
     return {"ok": True, "warnings": warnings, "violations": violations}
 
 
+@app.get("/api/v1/training/datasets/{dataset_id}/memory-warning")
+async def training_memory_warning(dataset_id: str):
+    """Tell whether the clips of a dataset are probably too long to train on this Mac.
+
+    Args:
+        dataset_id: Dataset to check.
+
+    Returns:
+        JSON with the warning, or null.
+    """
+    dataset_id = _safe_dataset_id(dataset_id)
+    warning = await asyncio.to_thread(dataset_store.memory_warning, dataset_id, _system_ram_gb())
+    return {"warning": warning}
+
+
 @app.delete("/api/v1/training/datasets/{dataset_id}")
 async def delete_training_dataset(dataset_id: str):
     """Delete a training dataset and all its contents.
@@ -2352,7 +2359,8 @@ async def _training_supervisor(
                         evt["total"] = steps
                     if evt["type"] == "step" and evt.get("peak_mem_gb", 0) > peak_mem_gb:
                         peak_mem_gb = evt["peak_mem_gb"]
-                        training_store.update_run(run_id, peak_mem_gb=peak_mem_gb)
+                        # Older runs have "peak_mem_gb", an inflated MLX figure
+                        training_store.update_run(run_id, peak_footprint_gb=peak_mem_gb)
                     elif evt["type"] == "done":
                         lora_path = evt["lora_path"]
                     await _broadcast_training(job_id, evt)
@@ -2402,16 +2410,20 @@ async def _training_supervisor(
 
 @app.post("/api/v1/training/preflight")
 async def training_preflight(req: TrainingPreflightRequest):
-    """Run a preflight check to estimate peak GPU memory for a training run.
+    """Run 3 training steps to see whether a training run fits in memory.
 
-    Acquires the training lock, runs 3 warmup steps, reports PREFLIGHT_PEAK_GB,
-    then releases the lock.
+    Holds the training lock meanwhile. The peak is the memory footprint of the training process,
+    compared with the memory that was available before it started.
 
     Args:
         req: Dataset id, low_ram flag, and LoRA rank.
 
     Returns:
-        JSON with verdict (ok/risky/oom) and peak_gb.
+        JSON with verdict (ok/risky/oom) and peak_gb. "oom" means that macOS killed the check:
+        there is no peak then.
+
+    Raises:
+        HTTPException: 500 if the check failed for another reason.
     """
     from training_lock import training_lock as _tl
     from engine.training import protocol as _proto
@@ -2426,6 +2438,7 @@ async def training_preflight(req: TrainingPreflightRequest):
     backend_dir = Path(__file__).resolve().parent
     python_bin = get_python_binary()
     model_path, _ = get_model_repo(_current_video_model())
+    oom = {"verdict": "oom", "peak_gb": None}
 
     try:
         dataset_store.materialize_captions(dataset_id)
@@ -2454,6 +2467,8 @@ async def training_preflight(req: TrainingPreflightRequest):
                 if len(pp_tail) > 40:
                     pp_tail.pop(0)
             await proc.wait()
+            if _proto.was_killed(proc.returncode):
+                return oom
             if proc.returncode != 0:
                 pp_text = "\n".join(pp_tail)
                 detail = "Preprocessing failed during preflight"
@@ -2476,6 +2491,7 @@ async def training_preflight(req: TrainingPreflightRequest):
             if req.low_ram:
                 preflight_cmd.append("--low-ram")
 
+            available_gb = get_memory_stats()["system_available_gb"]
             proc = await asyncio.create_subprocess_exec(
                 *preflight_cmd,
                 stderr=asyncio.subprocess.PIPE,
@@ -2484,8 +2500,10 @@ async def training_preflight(req: TrainingPreflightRequest):
             )
             assert proc.stderr is not None
             peak_gb = 0.0
+            tail: list[str] = []
             async for raw_line in proc.stderr:
                 line = raw_line.decode(errors="replace").rstrip()
+                tail = [*tail[-9:], line]
                 if line.startswith("PREFLIGHT_PEAK_GB:"):
                     try:
                         peak_gb = float(line.split(":", 1)[1])
@@ -2493,8 +2511,17 @@ async def training_preflight(req: TrainingPreflightRequest):
                         pass
             await proc.wait()
 
-        stats = get_memory_stats()
-        available_gb = stats["system_available_gb"]
+        if _proto.was_killed(proc.returncode):
+            return oom
+        if proc.returncode != 0 or peak_gb <= 0:
+            reason = (
+                f"exit code {proc.returncode}" if proc.returncode else "it gave no memory figure"
+            )
+            last_lines = "\n".join(tail).strip()[-500:]
+            raise HTTPException(
+                status_code=500,
+                detail=f"The memory check failed ({reason}). {last_lines}".rstrip(),
+            )
         verdict = _proto.preflight_verdict(peak_gb, available_gb)
         return {"verdict": verdict, "peak_gb": round(peak_gb, 2)}
 

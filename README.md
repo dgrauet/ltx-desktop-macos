@@ -112,7 +112,7 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 - **Memory monitor**: real-time Metal memory stats with color-coded warnings
 - **Streaming VAE decode**: frames decoded one-by-one into ffmpeg pipe (never all in RAM)
 - **Export**: MP4 with H.264 encoding + AAC audio
-- **LoRA**: style LoRAs and IC-LoRAs on LTX-2.3, checked with real LoRAs on the q4 model
+- **LoRA**: style LoRAs and IC-LoRAs on LTX-2.3, checked with real LoRAs on the q4 model. On Macs with less than 48 GB, they are applied without being fused into the model, to save memory
 
 ### Not Yet Working
 

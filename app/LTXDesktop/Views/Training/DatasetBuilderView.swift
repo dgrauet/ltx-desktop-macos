@@ -34,6 +34,7 @@ struct DatasetBuilderView: View {
             }
         }
         .task { await vm.loadDatasets(using: backendService) }
+        .task(id: vm.selectedDatasetId) { await vm.loadMemoryWarning(using: backendService) }
         .alert("New Dataset", isPresented: $showNewDatasetAlert) {
             TextField("Dataset ID (e.g. my-dataset)", text: $newDatasetId)
             Button("Create") {
@@ -213,6 +214,10 @@ struct DatasetBuilderView: View {
                 "Fewer than \(minClips) clips — training results will likely be poor.",
                 severity: .warning
             )
+        }
+
+        if let warning = vm.memoryWarning {
+            warningRow(warning, severity: .warning)
         }
 
         ForEach(vm.manifestWarnings, id: \.self) { warning in
