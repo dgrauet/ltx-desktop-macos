@@ -52,8 +52,9 @@ enum CompositionBuilder {
                 try videoTrack.insertTimeRange(range, of: source, at: cursor)
                 let natural = try await source.load(.naturalSize)
                 let transform = try await source.load(.preferredTransform)
-                let size = natural.applying(transform)
-                let clipSize = CGSize(width: abs(size.width), height: abs(size.height))
+                // Some files rotate without moving the picture back into view (origin below zero)
+                let bounds = CGRect(origin: .zero, size: natural).applying(transform)
+                let clipSize = bounds.size
                 let target = renderSize ?? clipSize
                 renderSize = target
 
@@ -62,7 +63,8 @@ enum CompositionBuilder {
                 let dx = (target.width - clipSize.width * scale) / 2
                 let dy = (target.height - clipSize.height * scale) / 2
                 layer.setTransform(
-                    transform.concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                    transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+                        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                         .concatenating(CGAffineTransform(translationX: dx, y: dy)),
                     at: cursor
                 )
