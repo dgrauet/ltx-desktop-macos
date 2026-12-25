@@ -117,6 +117,11 @@ MLX generations (cancel the queued jobs afterwards) and still targets endpoints 
 never implemented (`/generate/preview`, `/audio/tts`, `/audio/music`). Fast files with no
 model: `tests/test_ic_lora_kwargs.py`, `tests/test_ffmpeg_edges.py`.
 
+`tests/fake_hub.py` serves made-up files over plain HTTP or Xet, so that the real
+`huggingface_hub` and `hf_xet` run without internet. Pointing the library at it takes two
+constants, `ENDPOINT` and `HUGGINGFACE_CO_URL_TEMPLATE` (built at import): with the first one
+only, files are still requested from huggingface.co.
+
 When wiring a new library pipeline mode, bind the kwargs to
 `inspect.signature(Pipeline.generate_and_save)` in a test (see `test_ic_lora_kwargs.py`):
 modes don't share a kwargs shape (IC-LoRA takes no `cfg_scale`/`stg_scale`), and the
