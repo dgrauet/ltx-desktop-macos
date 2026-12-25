@@ -8,18 +8,25 @@ models to free disk space.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import threading
 from pathlib import Path
 from typing import Any
 
 from huggingface_hub import DeleteCacheStrategy, constants
+from huggingface_hub.utils import WeakFileLock
 
 from engine import local_models, model_files
 from engine.download_progress import STALLED_AFTER_S, DownloadProgress
 from engine.model_family import FAMILY_23, FAMILY_25, capabilities, detect_family
 
 log = logging.getLogger(__name__)
+
+# Partial files. Since huggingface_hub 1.20 each attempt has its own name and none is ever resumed.
+_DEAD_PARTIAL = re.compile(r"(.+)\.[0-9a-f]{8}\.incomplete")
+# Older versions, this app up to 0.2.4 included, used one name per file and could resume it.
+_ANY_PARTIAL = re.compile(r"(.+?)(?:\.[0-9a-f]{8})?\.incomplete")
 
 # Text encoder of the LTX-2.3 models, and prompt enhancer of every model
 TEXT_ENCODER_ID = "gemma-3-12b-it-4bit"
@@ -255,6 +262,36 @@ def _delete_repo_blobs(repo_dir: Path) -> None:
         snapshots=frozenset(),
         cache_dir=repo_dir.parent,
     ).execute()
+
+
+def _delete_partial_files(repo: str, pattern: re.Pattern[str]) -> None:
+    """Delete what interrupted downloads of a HF repo left behind.
+
+    The library starts an interrupted file again under a new name, so quitting the app during a
+    download would leave up to 20 GB each time. It holds the lock of a file while it writes it: a
+    locked one belongs to a running download, of this app or of another tool, and is kept.
+
+    Args:
+        repo: HF repo ID.
+        pattern: Names to delete; its first group is the name of the lock.
+    """
+    repo_dir = _repo_cache_dir(repo)
+    locks = repo_dir.parent / ".locks" / repo_dir.name
+    for partial in repo_dir.glob("blobs/[!.]*.incomplete"):
+        match = pattern.fullmatch(partial.name)
+        if match is None:
+            continue
+        try:
+            size = partial.stat().st_size
+            locks.mkdir(parents=True, exist_ok=True)
+            with WeakFileLock(locks / f"{match[1]}.lock", timeout=0.1):
+                partial.unlink()
+        except TimeoutError:
+            log.info("Kept %s: a download is writing it", partial)
+        except OSError as e:
+            log.warning("Could not delete the partial download %s: %s", partial, e)
+        else:
+            log.info("Deleted the partial download %s, freed %.2f GB", partial, size / 1e9)
 
 
 def _is_downloaded(model_def: dict[str, Any]) -> bool:
@@ -522,7 +559,8 @@ class ModelDownloadManager:
         """Download a model from HuggingFace Hub. Blocking call.
 
         Uses huggingface_hub snapshot_download with the current models folder. Files completed by
-        an earlier attempt are kept; the library starts an interrupted file again.
+        an earlier attempt are kept; the library starts an interrupted file again, so what is left
+        of it is deleted first.
 
         Args:
             download_id: Tracking ID for progress updates.
@@ -544,6 +582,7 @@ class ModelDownloadManager:
             from huggingface_hub import snapshot_download
 
             hf_repo = model_def["hf_repo"]
+            _delete_partial_files(hf_repo, _ANY_PARTIAL)
             allow_patterns = model_def.get("hf_allow_patterns")
             revision = None
             present: list[str] = []
@@ -587,6 +626,11 @@ class ModelDownloadManager:
                 self._downloads[download_id]["status"] = "failed"
                 self._downloads[download_id]["error"] = str(e)
             raise
+
+    def delete_interrupted_downloads(self) -> None:
+        """Free the space of the downloads that were running when the app was last closed."""
+        for repo in {m["hf_repo"] for m in _KNOWN_MODELS}:
+            _delete_partial_files(repo, _DEAD_PARTIAL)
 
     def fail_download(self, download_id: str, error: str) -> None:
         """Mark a download as failed.

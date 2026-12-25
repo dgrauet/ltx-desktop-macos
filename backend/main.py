@@ -102,6 +102,7 @@ async def lifespan(app: FastAPI):
     global selected_video_model
     log.info("Starting LTX Desktop backend...")
     models_folder.apply(models_folder.load())
+    await asyncio.to_thread(model_download_manager.delete_interrupted_downloads)
     selected_video_model = model_selection.load()
     model_manager.load_model("default")  # Stub — actual model resolved at generation time
     aggressive_cleanup()
