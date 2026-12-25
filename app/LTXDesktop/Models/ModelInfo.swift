@@ -120,12 +120,48 @@ struct DownloadStatusResponse: Codable {
     let modelId: String
     let status: String
     let progress: Double
+    /// Files that were already on this Mac included.
+    let downloadedBytes: Int64
+    /// Nil until the sizes are known.
+    let totalBytes: Int64?
+    let speedBytesPerS: Double
+    /// Only while the speed is steady.
+    let etaS: Int?
+    /// Seconds without any data; nil while data arrives.
+    let stalledS: Int?
+    /// No data here, but another download receives some.
+    let waiting: Bool
     let error: String?
 
     enum CodingKeys: String, CodingKey {
         case downloadId = "download_id"
         case modelId = "model_id"
-        case status, progress, error
+        case downloadedBytes = "downloaded_bytes"
+        case totalBytes = "total_bytes"
+        case speedBytesPerS = "speed_bytes_per_s"
+        case etaS = "eta_s"
+        case stalledS = "stalled_s"
+        case status, progress, waiting, error
+    }
+
+    /// "12.4 of 29.8 GB · 41%"
+    var amountLabel: String? {
+        guard let totalBytes else { return nil }
+        let unit = totalBytes >= 1_000_000_000 ? (1e9, "GB") : (1e6, "MB")
+        return String(
+            format: "%.1f of %.1f %@ · %d%%",
+            Double(downloadedBytes) / unit.0, Double(totalBytes) / unit.0, unit.1, Int(progress * 100)
+        )
+    }
+
+    /// "35.2 MB/s · about 8 min left"
+    var paceLabel: String? {
+        guard speedBytesPerS > 0 else { return nil }
+        let speed = String(format: "%.1f MB/s", speedBytesPerS / 1e6)
+        guard let etaS else { return speed }
+        let minutes = Int((Double(etaS) / 60).rounded(.up))
+        let left = minutes < 60 ? "\(minutes) min" : String(format: "%.1f h", Double(etaS) / 3600)
+        return "\(speed) · about \(left) left"
     }
 }
 

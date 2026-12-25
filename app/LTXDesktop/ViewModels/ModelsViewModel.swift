@@ -14,17 +14,17 @@ class ModelsViewModel: ObservableObject {
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
 
-    /// Tracks active downloads: model_id -> (download_id, progress, status)
-    @Published var activeDownloads: [String: DownloadState] = [:]
+    /// Downloads by model ID. A failed one stays until it is started again or dismissed.
+    @Published var downloads: [String: DownloadState] = [:]
 
     /// Model pending delete confirmation
     @Published var modelPendingDelete: ModelInfo?
 
     struct DownloadState {
-        let downloadId: String
         let name: String
-        var progress: Double
-        var status: String
+        /// Last answer of the backend; nil before the first one.
+        var last: DownloadStatusResponse?
+        /// Why it stopped; nil while it runs.
         var error: String?
     }
 
@@ -50,22 +50,14 @@ class ModelsViewModel: ObservableObject {
     }
 
     func startDownload(modelId: String, name: String, service: BackendService) {
-        guard activeDownloads[modelId] == nil else { return }
+        guard !isDownloading(modelId) else { return }
         errorMessage = nil
         Task {
             do {
                 let response = try await service.downloadModel(modelId: modelId)
-                self.activeDownloads[modelId] = DownloadState(
-                    downloadId: response.downloadId,
-                    name: name,
-                    progress: 0.0,
-                    status: "pending"
-                )
+                self.downloads[modelId] = DownloadState(name: name)
                 self.startPollingProgress(
-                    modelId: modelId,
-                    downloadId: response.downloadId,
-                    name: name,
-                    service: service
+                    modelId: modelId, downloadId: response.downloadId, service: service
                 )
             } catch {
                 self.errorMessage = "Failed to start download: \(error.localizedDescription)"
@@ -147,17 +139,22 @@ class ModelsViewModel: ObservableObject {
     }
 
     func isDownloading(_ modelId: String) -> Bool {
-        guard let state = activeDownloads[modelId] else { return false }
-        return state.status == "pending" || state.status == "downloading"
+        guard let state = downloads[modelId] else { return false }
+        return state.error == nil
     }
 
-    /// Names of the models being downloaded, for a one-line status outside Settings.
-    var downloadingNames: [String] {
-        activeDownloads.sorted { $0.key < $1.key }.map(\.value.name)
+    /// IDs of the downloads to show, in a stable order. With a model, only its own: itself and the
+    /// parts of it that some modes need, whose IDs start with the ID of the model.
+    func downloadIds(of modelId: String? = nil) -> [String] {
+        downloads.keys.sorted().filter { id in
+            guard let modelId else { return true }
+            return id == modelId || id.hasPrefix("\(modelId):")
+        }
     }
 
-    func downloadProgress(_ modelId: String) -> Double {
-        activeDownloads[modelId]?.progress ?? 0.0
+    func dismissFailedDownload(_ modelId: String) {
+        guard !isDownloading(modelId) else { return }
+        downloads.removeValue(forKey: modelId)
     }
 
     // MARK: - Progress Polling
@@ -165,7 +162,6 @@ class ModelsViewModel: ObservableObject {
     private func startPollingProgress(
         modelId: String,
         downloadId: String,
-        name: String,
         service: BackendService
     ) {
         pollTimers[modelId]?.cancel()
@@ -176,23 +172,20 @@ class ModelsViewModel: ObservableObject {
 
                 do {
                     let status = try await service.downloadStatus(downloadId: downloadId)
-                    self.activeDownloads[modelId] = DownloadState(
-                        downloadId: downloadId,
-                        name: name,
-                        progress: status.progress,
-                        status: status.status,
-                        error: status.error
-                    )
+                    self.downloads[modelId]?.last = status
 
                     if status.status == "completed" {
-                        self.activeDownloads.removeValue(forKey: modelId)
+                        self.downloads.removeValue(forKey: modelId)
                         self.loadModels(service: service)
                         break
                     } else if status.status == "failed" {
-                        self.errorMessage = status.error ?? "Download failed"
-                        self.activeDownloads.removeValue(forKey: modelId)
+                        self.downloads[modelId]?.error = status.error ?? "Unknown error"
                         break
                     }
+                } catch BackendError.requestFailed(404, _) {
+                    // A new backend process does not know the downloads of the previous one.
+                    self.downloads[modelId]?.error = "The engine restarted during the download."
+                    break
                 } catch {
                     // Polling error, retry on next tick
                 }

@@ -535,14 +535,9 @@ struct SettingsView: View {
 
                 // Action buttons
                 if modelsVM.isDownloading(model.id) {
-                    VStack(spacing: 2) {
-                        ProgressView(value: modelsVM.downloadProgress(model.id))
-                            .frame(width: 80)
-                        Text("\(Int(modelsVM.downloadProgress(model.id) * 100))%")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
+                    Text("Downloading")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else if model.downloaded {
                     HStack(spacing: 8) {
                         // "Use" button for video generators
@@ -604,6 +599,11 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+            }
+
+            ForEach(modelsVM.downloadIds(of: model.id), id: \.self) { id in
+                DownloadProgressView(modelId: id, showsName: id != model.id)
+                    .padding(.leading, 22)
             }
         }
         .padding(.horizontal, 14)
