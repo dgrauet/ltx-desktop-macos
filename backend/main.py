@@ -40,6 +40,7 @@ from engine.mlx_runner import (
 )
 from engine import local_models, model_files
 from engine.model_download_manager import (
+    DEFAULT_IC_LORA_ID,
     TEXT_ENCODER_ID,
     ModelDownloadManager,
     free_disk_gb,
@@ -51,6 +52,7 @@ from engine.model_family import (
     capabilities,
     detect_family,
     family_from_repo_name,
+    lora_family,
 )
 from engine.model_manager import ModelManager
 from engine.pipelines.audio_to_video import AudioToVideoPipeline
@@ -227,7 +229,7 @@ class ICLoraRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=2000)
     source_control_path: str = Field(..., min_length=1)
     extract_edges: bool = Field(default=False, description="Render canny edges from the source video")
-    ic_lora_id: str | None = Field(default=None, description="Downloaded IC-LoRA id")
+    ic_lora_id: str | None = Field(default=None, description="IC-LoRA id of the catalog")
     ic_lora_path: str | None = Field(default=None, description="Explicit local path")
     ic_lora_strength: float = Field(default=1.0, ge=0.0, le=2.0)
     control_strength: float = Field(default=1.0, ge=0.0, le=1.0)
@@ -672,7 +674,7 @@ class ModelInfoResponse(BaseModel):
     hf_repo: str
     source: str = "hf"  # "hf" (catalog, HF cache) or "local" (registered pack directory)
     gated: bool = False
-    family: str | None = None  # "2.3" / "2.5" for video generators
+    family: str | None = None  # "2.3" / "2.5" for video generators and IC-LoRAs
     capabilities: dict[str, bool] | None = None
 
 
@@ -952,7 +954,9 @@ def _current_video_model() -> str | None:
     )
 
 
-def _require_models(mode: str = "", *, low_ram: bool = False, video: bool = True) -> None:
+def _require_models(
+    mode: str = "", *, low_ram: bool = False, video: bool = True, ic_lora: str | None = None
+) -> None:
     """428 listing the models a request needs and that are not on this Mac.
 
     The library downloads what it misses, without asking, and always the whole repo. The app shows
@@ -962,6 +966,7 @@ def _require_models(mode: str = "", *, low_ram: bool = False, video: bool = True
         mode: Pipeline type or kind of run, see ``model_files.parts_for``.
         low_ram: Some modes need fewer files with block streaming.
         video: False for prompt enhancement, which only runs the text encoder.
+        ic_lora: Catalog ID of the IC-LoRA the run applies.
     """
     downloading = model_download_manager.downloading_ids()
     models = model_download_manager.list_models(measure=False)
@@ -987,6 +992,10 @@ def _require_models(mode: str = "", *, low_ram: bool = False, video: bool = True
         encoder = next(m for m in models if m["id"] == TEXT_ENCODER_ID)
         if not encoder["downloaded"] or encoder["id"] in downloading:
             missing.append(encoder)
+    if ic_lora:
+        lora = next(m for m in models if m["id"] == ic_lora)
+        if not lora["downloaded"] or ic_lora in downloading:
+            missing.append(lora)
     if not missing:
         return
     _check_models_folder()
@@ -1043,6 +1052,34 @@ def _require_capability(feature: str, label: str) -> None:
         )
 
 
+def _force_low_ram(req: T2VRequest | I2VRequest | ICLoraRequest, family: str) -> None:
+    """Turn block streaming on for LTX-2.5 on Macs that cannot hold its transformer."""
+    if family == FAMILY_25 and not req.low_ram and _system_ram_gb() < _LTX25_FULL_RAM_GB:
+        log.info("LTX-2.5 on < %d GB RAM: forcing low-RAM block streaming", _LTX25_FULL_RAM_GB)
+        req.low_ram = True
+
+
+def _ic_lora_error(req: ICLoraRequest) -> str | None:
+    """Why the selected model cannot run the IC-LoRA of a request, or None if it can."""
+    family = _selected_family()
+    if req.ic_lora_path:
+        # The library takes a path that does not exist for a repo ID, and downloads it
+        if not Path(req.ic_lora_path).is_file():
+            return f"IC-LoRA file not found: {req.ic_lora_path}"
+        name, made_for = Path(req.ic_lora_path).name, lora_family(req.ic_lora_path)
+    else:
+        lora = model_download_manager.get_model(req.ic_lora_id or DEFAULT_IC_LORA_ID)
+        if lora is None or lora["model_type"] != "ic-lora":
+            return f"Unknown IC-LoRA: {req.ic_lora_id}"
+        name, made_for = lora["name"], lora["family"]
+    if made_for and made_for != family:
+        return (
+            f"{name} was made for LTX-{made_for}, and the selected model is LTX-{family}. "
+            f"Choose an IC-LoRA made for LTX-{family}, or select an LTX-{made_for} model."
+        )
+    return None
+
+
 def _apply_family_rules(req: T2VRequest | I2VRequest) -> None:
     """Validate 2.5-only options against the selected model; force low-RAM for 2.5 on small Macs."""
     family = _selected_family()
@@ -1076,9 +1113,7 @@ def _apply_family_rules(req: T2VRequest | I2VRequest) -> None:
             raise HTTPException(status_code=400, detail=f"TeaCache is not available for LTX-{family}")
     if req.video_decoder != "conv" and not caps["diffusion_decoder"]:
         raise HTTPException(status_code=400, detail="Diffusion decoder requires an LTX-2.5 model")
-    if family == FAMILY_25 and not req.low_ram and _system_ram_gb() < _LTX25_FULL_RAM_GB:
-        log.info("LTX-2.5 on < %d GB RAM: forcing low-RAM block streaming", _LTX25_FULL_RAM_GB)
-        req.low_ram = True
+    _force_low_ram(req, family)
 
 
 @app.post("/api/v1/generate/text-to-video", response_model=QueueSubmitResponse)
@@ -1403,8 +1438,11 @@ async def generate_ic_lora(req: ICLoraRequest, priority: str = "normal"):
     """Submit an IC-LoRA controlled generation job to the queue."""
     _check_queue_paused()
     _check_training_lock()
-    _require_capability("ic_lora", "IC-LoRA control")
-    _require_models()
+    if error := _ic_lora_error(req):
+        raise HTTPException(status_code=400, detail=error)
+    _force_low_ram(req, _selected_family())
+    ic_lora = None if req.ic_lora_path else req.ic_lora_id or DEFAULT_IC_LORA_ID
+    _require_models("ic-lora", low_ram=req.low_ram, ic_lora=ic_lora)
     job_id = str(uuid.uuid4())[:8]
     pri = _PRIORITY_MAP.get(priority, Priority.NORMAL)
     jobs[job_id] = {
@@ -1425,10 +1463,13 @@ async def _run_ic_lora(job_id: str, req: ICLoraRequest) -> None:
     jobs[job_id]["status"] = "running"
     resolved_seed = _resolve_seed(req.seed)
 
+    # Checked again: the model can be changed, or the IC-LoRA deleted, while the job waits
     lora_path = req.ic_lora_path or resolve_ic_lora_path(req.ic_lora_id)
-    if not lora_path:
+    msg = _ic_lora_error(req)
+    if not msg and not lora_path:
+        msg = "The IC-LoRA is not on this Mac anymore. Download it in Settings > Models."
+    if msg:
         jobs[job_id]["status"] = "failed"
-        msg = "IC-LoRA Union-Control not downloaded — download it in Settings."
         jobs[job_id]["error"] = msg
         await _broadcast_progress(job_id, 0, 0, 0.0, error=msg)
         return

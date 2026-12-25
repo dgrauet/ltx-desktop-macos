@@ -118,7 +118,8 @@ def test_settings_are_only_suggested_for_what_they_list() -> None:
 
 
 def test_catalog_sizes() -> None:
-    sizes = {m["id"]: m["size_gb"] for m in ModelDownloadManager().list_models() if m["family"]}
+    models = ModelDownloadManager().list_models()
+    sizes = {m["id"]: m["size_gb"] for m in models if m["model_type"] == "video_generator"}
     assert sizes == {
         "ltx-2.3-mlx-q8": 29.76, "ltx-2.3-mlx-q4": 20.48, "ltx-2.3-mlx": 47.15,
         "ltx-2.5-mlx-q8": 45.19, "ltx-2.5-mlx-q4": 30.46,

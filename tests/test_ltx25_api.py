@@ -41,7 +41,7 @@ def _register_and_select(tmp_path: Path, family: str) -> dict:
 def test_local_pack_listed_with_family_and_capabilities(tmp_path: Path) -> None:
     model = _register_and_select(tmp_path, "2.5")
     assert model["source"] == "local" and model["family"] == "2.5" and model["downloaded"]
-    assert model["capabilities"]["auto_duration"] and not model["capabilities"]["ic_lora"]
+    assert model["capabilities"]["auto_duration"] and model["capabilities"]["ic_lora"]
 
     listed = {m["id"]: m for m in client.get("/api/v1/models").json()["models"]}
     assert listed[model["id"]]["family"] == "2.5"
@@ -64,10 +64,8 @@ def test_local_pack_cannot_be_deleted_only_unregistered(tmp_path: Path) -> None:
     assert Path(model["hf_repo"]).is_dir()
 
 
-def test_ic_lora_and_training_refused_on_25(tmp_path: Path) -> None:
+def test_training_refused_on_25(tmp_path: Path) -> None:
     _register_and_select(tmp_path, "2.5")
-    r = client.post("/api/v1/generate/ic-lora", json={"prompt": "x", "source_control_path": "/tmp/c.mp4"})
-    assert r.status_code == 400 and "LTX-2.5" in r.json()["detail"]
     r = client.post("/api/v1/training/runs", json={"dataset_id": "ds", "steps": 10})
     assert r.status_code == 400
 

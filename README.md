@@ -106,6 +106,7 @@ The backend runs as a separate process managed by the SwiftUI app's `ProcessMana
 - **Prompt enhancement**: Gemma 3 12B rewrites short prompts into detailed descriptions (via ltx-core-mlx)
 - **Progressive preview**: intermediate diffusion frames streamed to UI every 2 steps
 - **Two-stage upscale**: generate at half resolution, neural 2x upscale (single safetensors file from Lightricks/LTX-2.3)
+- **IC-LoRAs on LTX-2.5**: colorization, layout to render, deblur and seven more, each offered only with the model it was made for
 - **Batch generation queue**: priority-based job queue with cancel support
 - **History view**: video archive with thumbnails, metadata, and delete
 - **Model management**: download/delete models from Settings, disk usage tracking, models folder on another drive

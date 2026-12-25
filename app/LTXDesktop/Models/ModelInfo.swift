@@ -11,7 +11,7 @@ struct ModelInfo: Identifiable, Codable {
     /// "hf" (catalog, HF cache) or "local" (user-registered pack directory)
     let source: String?
     let gated: Bool?
-    /// "2.3" / "2.5" for video generators
+    /// "2.3" / "2.5" for video generators, and for IC-LoRAs the family they were made for
     let family: String?
     let capabilities: ModelCapabilities?
 

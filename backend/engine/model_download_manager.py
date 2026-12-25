@@ -30,9 +30,12 @@ _ANY_PARTIAL = re.compile(r"(.+?)(?:\.[0-9a-f]{8})?\.incomplete")
 
 # Text encoder of the LTX-2.3 models, and prompt enhancer of every model
 TEXT_ENCODER_ID = "gemma-3-12b-it-4bit"
+# IC-LoRA used on LTX-2.3 when a request names none. LTX-2.5 has no general-purpose one.
+DEFAULT_IC_LORA_ID = "ltx-2.3-ic-lora-union-control"
 
 # Known model definitions: id -> metadata. ``size_gb`` is what a download really transfers, in
-# decimal GB. Video models have none: their files and sizes are in ``model_files``.
+# decimal GB. Video models have none: their files and sizes are in ``model_files``. ``family`` is
+# the LTX version of a video model, or the one an IC-LoRA was made for.
 _KNOWN_MODELS: list[dict[str, Any]] = [
     {
         "id": "ltx-2.3-mlx-q8",
@@ -120,10 +123,11 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "id": "ltx-2.3-ic-lora-union-control",
         "name": "LTX-2.3 IC-LoRA Union Control",
         "description": "IC-LoRA for control conditioning (depth/pose/edges) via a reference video.",
-        "size_gb": 0.6,
+        "size_gb": 0.65,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors"],
+        "family": FAMILY_23,
     },
     # --- Creative Lab IC-LoRAs (Lightricks/ltx-23-creative-lab collection) ---
     # Most of these are gated repos; downloading requires accepting the model
@@ -132,82 +136,231 @@ _KNOWN_MODELS: list[dict[str, Any]] = [
         "id": "ltx-2.3-ic-lora-day-to-night",
         "name": "IC-LoRA Day-to-Night",
         "description": "Transforms daytime footage into nighttime lighting and atmosphere.",
-        "size_gb": 0.3,
+        "size_gb": 0.33,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Day-To-Night",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-day-to-night-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-colorization",
         "name": "IC-LoRA Colorization",
         "description": "Adds color to black-and-white video.",
-        "size_gb": 0.84,
+        "size_gb": 0.91,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Colorization",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-colorization-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-decompression",
         "name": "IC-LoRA Decompression",
         "description": "Removes compression artifacts from video.",
-        "size_gb": 0.84,
+        "size_gb": 0.91,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Decompression",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-decompression-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-deblur",
         "name": "IC-LoRA Deblur",
         "description": "Sharpens out-of-focus or blurry video.",
-        "size_gb": 0.84,
+        "size_gb": 0.91,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Deblur",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-deblur-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-cross-eyed",
         "name": "IC-LoRA Cross-Eyed",
         "description": "Applies a cross-eyed stereoscopic effect (text-to-video capable).",
-        "size_gb": 0.3,
+        "size_gb": 0.33,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Cross-Eyed",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-cross-eyed-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-water-simulation",
         "name": "IC-LoRA Water Simulation",
         "description": "Generates water visual effects.",
-        "size_gb": 0.84,
+        "size_gb": 0.91,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Water-Simulation",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-water-simulation-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-ingredients",
         "name": "IC-LoRA Ingredients",
         "description": "Converts reference sheets into video.",
-        "size_gb": 1.22,
+        "size_gb": 1.31,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Ingredients",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-ingredients-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-instant-shave",
         "name": "IC-LoRA Instant Shave",
         "description": "Removes facial hair from video.",
-        "size_gb": 0.61,
+        "size_gb": 0.65,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Instant-Shave",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-instant-shave-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
     },
     {
         "id": "ltx-2.3-ic-lora-in-outpainting",
         "name": "IC-LoRA In/Outpainting",
         "description": "Extends or inpaints video frame boundaries.",
-        "size_gb": 1.22,
+        "size_gb": 1.31,
         "model_type": "ic-lora",
         "hf_repo": "Lightricks/LTX-2.3-22b-IC-LoRA-In-Outpainting",
         "hf_allow_patterns": ["ltx-2.3-22b-ic-lora-in-outpainting-0.9.safetensors"],
+        "family": FAMILY_23,
+        "gated": True,
+    },
+    # --- IC-LoRAs for LTX-2.5 ---
+    # Left out on purpose: Alpha-Gen only works with an empty prompt, SDR-To-HDR has its own
+    # library pipeline, and Pixel-Spatial-Upscaler is the DFR detailing LoRA above.
+    {
+        "id": "ltx-2.5-ic-lora-colorization",
+        "name": "LTX-2.5 IC-LoRA Colorization",
+        "description": (
+            "Adds color to black-and-white video. Describe the colors you want in the "
+            "prompt."
+        ),
+        "size_gb": 0.91,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Colorization",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-colorization-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-layout-to-render",
+        "name": "LTX-2.5 IC-LoRA Layout-to-Render",
+        "description": (
+            "Turns a grey 3D viewport animation or playblast into a finished shot. Describe "
+            "the look in the prompt."
+        ),
+        "size_gb": 1.31,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-day-to-night",
+        "name": "LTX-2.5 IC-LoRA Day-to-Night",
+        "description": "Turns daytime footage into the same shot at night.",
+        "size_gb": 0.33,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Day-To-Night",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-day-to-night-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-deblur",
+        "name": "LTX-2.5 IC-LoRA Deblur",
+        "description": "Sharpens out-of-focus video. Not for motion blur.",
+        "size_gb": 0.91,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Deblur",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-deblur-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-decompression",
+        "name": "LTX-2.5 IC-LoRA Decompression",
+        "description": "Removes compression artifacts from low-bitrate video.",
+        "size_gb": 0.91,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Decompression",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-decompression-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-restore",
+        "name": "LTX-2.5 IC-LoRA Restore",
+        "description": (
+            "Restores and colors old or damaged footage. Made for frames of about "
+            "960x544."
+        ),
+        "size_gb": 1.71,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Restore",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-restore-1.0.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-refine-details",
+        "name": "LTX-2.5 IC-LoRA Refine Details",
+        "description": (
+            "Adds fine texture to soft or generated video. Made for frames of about "
+            "1024x576."
+        ),
+        "size_gb": 1.31,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Refine-Details",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-refine-details-1.0.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-clean-plate",
+        "name": "LTX-2.5 IC-LoRA Clean Plate",
+        "description": (
+            "Removes people and vehicles from a shot. Describe the empty scene in the "
+            "prompt."
+        ),
+        "size_gb": 0.33,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Clean-Plate",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-clean-plate-1.0.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-water-simulation",
+        "name": "LTX-2.5 IC-LoRA Water Simulation",
+        "description": 'Adds water to a dry shot. Write "ADD WATER" in the prompt.',
+        "size_gb": 0.91,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Water-Simulation",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-water-simulation-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
+    },
+    {
+        "id": "ltx-2.5-ic-lora-ingredients",
+        "name": "LTX-2.5 IC-LoRA Ingredients",
+        "description": (
+            "Keeps characters, props and places from a reference sheet, given as a still "
+            "video of at least 121 frames."
+        ),
+        "size_gb": 1.31,
+        "model_type": "ic-lora",
+        "hf_repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients",
+        "hf_allow_patterns": ["ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors"],
+        "family": FAMILY_25,
+        "gated": True,
     },
 ]
 
@@ -333,7 +486,7 @@ def resolve_ic_lora_path(model_id: str | None = None) -> str | None:
     from huggingface_hub import try_to_load_from_cache
 
     if model_id is None:
-        model_id = "ltx-2.3-ic-lora-union-control"
+        model_id = DEFAULT_IC_LORA_ID
     entry = next((m for m in _KNOWN_MODELS if m["id"] == model_id), None)
     if entry is None or entry.get("model_type") != "ic-lora":
         return None
@@ -365,7 +518,9 @@ def _public_entry(m: dict[str, Any], *, downloaded: bool, size_gb: float) -> dic
         "source": m.get("source", "hf"),
         "gated": m.get("gated", False),
         "family": m.get("family"),
-        "capabilities": capabilities(m["family"]) if m.get("family") else None,
+        "capabilities": (
+            capabilities(m["family"]) if m["model_type"] == "video_generator" else None
+        ),
     }
     return entry
 
