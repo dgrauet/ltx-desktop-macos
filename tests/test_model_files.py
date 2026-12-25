@@ -49,7 +49,12 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Stand-in for the Hub: creates the requested files, records the calls."""
     calls: list[dict] = []
 
-    def download(repo_id: str, revision: str | None, allow_patterns: list[str]) -> None:
+    def download(
+        repo_id: str, revision: str | None, allow_patterns: list[str], tqdm_class: type,
+        dry_run: bool = False,
+    ) -> list | None:
+        if dry_run:
+            return []
         calls.append({"revision": revision, "files": [p for p in allow_patterns if ".safe" in p]})
         put(repo_id, *calls[-1]["files"], sha=revision or "head")
 
@@ -133,6 +138,8 @@ def test_interrupted_download_is_not_a_model_and_resumes(hub: list[dict]) -> Non
     assert hub == [
         {"revision": "abc", "files": ["connector.safetensors", "vocoder.safetensors"]},
     ]
+    # Complete even when the library reported no progress
+    assert main.model_download_manager.get_download_status("d")["progress"] == 1.0
     assert main._current_video_model() == Q4
 
 

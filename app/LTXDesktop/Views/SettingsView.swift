@@ -354,7 +354,7 @@ struct SettingsView: View {
                 modelsVM.cancelDelete()
             }
         } message: { model in
-            Text("Are you sure you want to delete \"\(model.name)\"? This will free approximately \(model.sizeLabel) of disk space. You will need to re-download the model before generating videos.")
+            Text("Are you sure you want to delete \"\(model.name)\"? This will free up to \(model.sizeLabel) of disk space. You will need to re-download the model before generating videos.")
         }
     }
 
@@ -426,7 +426,7 @@ struct SettingsView: View {
                 .foregroundStyle(.red)
             }
 
-            Text("Can be on an external drive. Changing it does not move the models you already have: to keep using them, move their models--… folders to the new one. Deleting a model frees disk space but requires a new download before next use.")
+            Text("Can be on an external drive. Changing it does not move the models you already have: to keep using them, move everything in the old folder to the new one, including blobs. Deleting a model frees disk space but requires a new download before next use.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -535,14 +535,9 @@ struct SettingsView: View {
 
                 // Action buttons
                 if modelsVM.isDownloading(model.id) {
-                    VStack(spacing: 2) {
-                        ProgressView(value: modelsVM.downloadProgress(model.id))
-                            .frame(width: 80)
-                        Text("\(Int(modelsVM.downloadProgress(model.id) * 100))%")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
+                    Text("Downloading")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else if model.downloaded {
                     HStack(spacing: 8) {
                         // "Use" button for video generators
@@ -604,6 +599,11 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+            }
+
+            ForEach(modelsVM.downloadIds(of: model.id), id: \.self) { id in
+                DownloadProgressView(modelId: id, showsName: id != model.id)
+                    .padding(.leading, 22)
             }
         }
         .padding(.horizontal, 14)

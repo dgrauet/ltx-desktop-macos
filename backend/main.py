@@ -102,6 +102,7 @@ async def lifespan(app: FastAPI):
     global selected_video_model
     log.info("Starting LTX Desktop backend...")
     models_folder.apply(models_folder.load())
+    await asyncio.to_thread(model_download_manager.delete_interrupted_downloads)
     selected_video_model = model_selection.load()
     model_manager.load_model("default")  # Stub — actual model resolved at generation time
     aggressive_cleanup()
@@ -705,6 +706,12 @@ class DownloadStatusResponse(BaseModel):
     model_id: str
     status: str  # pending, downloading, completed, failed
     progress: float  # 0.0 to 1.0
+    downloaded_bytes: int  # files that were already there included
+    total_bytes: int | None = None  # null until the sizes are known
+    speed_bytes_per_s: float = 0.0
+    eta_s: int | None = None  # only while the speed is steady
+    stalled_s: int | None = None  # seconds without any data, null when data arrives
+    waiting: bool = False  # no data here, but another download receives some
     error: str | None = None
 
 
