@@ -10,7 +10,7 @@ import CoreGraphics
 enum CompositionBuilder {
     struct Result {
         let composition: AVMutableComposition
-        let videoComposition: AVMutableVideoComposition?
+        let videoComposition: AVVideoComposition?
         let audioMix: AVMutableAudioMix
         let renderSize: CGSize
     }
@@ -35,7 +35,7 @@ enum CompositionBuilder {
         let clipAudioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
 
         var renderSize: CGSize?
-        var layerInstructions: [AVMutableVideoCompositionInstruction] = []
+        var instructions: [AVVideoCompositionInstruction] = []
         let clipAudioParams = AVMutableAudioMixInputParameters(track: clipAudioTrack)
         var musicParams: [AVMutableAudioMixInputParameters] = []
 
@@ -57,9 +57,7 @@ enum CompositionBuilder {
                 let target = renderSize ?? clipSize
                 renderSize = target
 
-                let instruction = AVMutableVideoCompositionInstruction()
-                instruction.timeRange = CMTimeRange(start: cursor, duration: range.duration)
-                let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+                var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: videoTrack)
                 let scale = min(target.width / clipSize.width, target.height / clipSize.height)
                 let dx = (target.width - clipSize.width * scale) / 2
                 let dy = (target.height - clipSize.height * scale) / 2
@@ -68,8 +66,10 @@ enum CompositionBuilder {
                         .concatenating(CGAffineTransform(translationX: dx, y: dy)),
                     at: cursor
                 )
-                instruction.layerInstructions = [layer]
-                layerInstructions.append(instruction)
+                instructions.append(AVVideoCompositionInstruction(configuration: .init(
+                    layerInstructions: [AVVideoCompositionLayerInstruction(configuration: layer)],
+                    timeRange: CMTimeRange(start: cursor, duration: range.duration)
+                )))
             }
             if let source = try await media.loadTracks(withMediaType: .audio).first, let clipAudioTrack {
                 try clipAudioTrack.insertTimeRange(range, of: source, at: cursor)
@@ -102,19 +102,19 @@ enum CompositionBuilder {
         // Video-composition instructions must cover the whole composition without gaps:
         // when music runs past the last video clip, render black for the tail.
         if composition.duration > cursor {
-            let tail = AVMutableVideoCompositionInstruction()
-            tail.timeRange = CMTimeRange(start: cursor, end: composition.duration)
-            tail.backgroundColor = CGColor(gray: 0, alpha: 1)
-            layerInstructions.append(tail)
+            instructions.append(AVVideoCompositionInstruction(configuration: .init(
+                backgroundColor: CGColor(gray: 0, alpha: 1),
+                timeRange: CMTimeRange(start: cursor, end: composition.duration)
+            )))
         }
 
-        var videoComposition: AVMutableVideoComposition?
-        if let renderSize, !layerInstructions.isEmpty {
-            let vc = AVMutableVideoComposition()
-            vc.renderSize = renderSize
-            vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(project.fps, 1)))
-            vc.instructions = layerInstructions
-            videoComposition = vc
+        var videoComposition: AVVideoComposition?
+        if let renderSize, !instructions.isEmpty {
+            videoComposition = AVVideoComposition(configuration: .init(
+                frameDuration: CMTime(value: 1, timescale: CMTimeScale(max(project.fps, 1))),
+                instructions: instructions,
+                renderSize: renderSize
+            ))
         }
         return Result(
             composition: composition, videoComposition: videoComposition, audioMix: audioMix,
