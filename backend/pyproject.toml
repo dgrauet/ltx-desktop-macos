@@ -18,7 +18,8 @@ dependencies = [
     # ML / Tensor
     "numpy>=1.26.0",
     "safetensors>=0.4.0",
-    "huggingface-hub>=0.26.0",
+    # 1.32 is the first version that deletes files of the store shared by all repos (hub/blobs)
+    "huggingface-hub>=1.32.0",
     "transformers>=4.51.0",
     # Video/Audio processing
     "opencv-python>=4.10.0",
