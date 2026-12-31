@@ -14,7 +14,7 @@ Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local infe
 - **Tested resolutions**: up to 1280×704 on 32GB. 1920×1080 selectable in UI but untested on 32GB (likely OOMs)
 - **FPS**: 24 (distilled model)
 - **Audio**: built-in vocoder, synchronized generation (output noisy — quality issue)
-- **Variants**: dev (CFG, 30 steps) and distilled (8+3 steps) — both supported by ltx-pipelines-mlx ≥0.14 (app pinned to 0.19.0). MLX repos ship both transformers: `dgrauet/ltx-2.3-mlx` (bf16 ~42GB), `-q8` (~21GB), `-q4` (~12GB).
+- **Variants**: dev (CFG, 30 steps) and distilled (8+3 steps) — both supported by ltx-pipelines-mlx ≥0.14 (app pinned to 0.19.2). MLX repos ship both transformers: `dgrauet/ltx-2.3-mlx` (bf16 ~42GB), `-q8` (~21GB), `-q4` (~12GB).
 - **Text encoder**: Gemma 3 12B (for video generation AND prompt enhancement via ltx-core-mlx)
 - **VAE**: rebuilt for 2.3, better texture preservation
 - **HuggingFace**: `Lightricks/LTX-2.3`, pre-converted MLX: `dgrauet/ltx-2.3-mlx-q8`
@@ -36,7 +36,7 @@ Native macOS app replicating **LTX Desktop** (Lightricks) with **100% local infe
 
 ### MLX on Apple Silicon
 - Unified CPU/GPU memory — no data copying
-- Key packages: `mlx`, `ltx-core-mlx`, `ltx-pipelines-mlx`, `ltx-trainer-mlx` (all pinned to tag `v0.19.0` of the [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) monorepo); `mlx>=0.32.2`
+- Key packages: `mlx`, `ltx-core-mlx`, `ltx-pipelines-mlx`, `ltx-trainer-mlx` (all pinned to tag `v0.19.2` of the [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) monorepo); `mlx>=0.32.2`
 - Weight conversion: PyTorch → MLX via [mlx-forge](https://github.com/dgrauet/mlx-forge) (`mlx-forge convert ltx-2.3`)
 - Quantization: int4, int8 support
 
@@ -103,7 +103,9 @@ WS   /ws/progress/{job_id}
 
 Memory on 32 GB Macs (measured): LoRA training of the 2.3 model OOMs at the first step with
 25-frame clips, on q4 and q8 alike (jetsam SIGKILL 137 masked by the memory compressor; not
-the GPU watchdog). Clips of **17 frames** (temporal latent 3) peak at ~13 GB and complete.
+the GPU watchdog). Clips of **17 frames** (temporal latent 3) complete, and the peak depends on
+their size: 26 GB of footprint at 512x320 (120 steps), 36 GB at 704x480 (3 steps only), on q4 with
+rank 32 and low-RAM mode. Prefer 512x320 on 32 GB.
 Do not trust `mx.get_peak_memory()` during training: use the footprint of the process
 (`memory_manager.process_peak_footprint_gb()`, Metal and compressed memory included) or
 `vm_stat`. The trainer's `stats.peak_memory_gb` is another figure: memory in use before the
