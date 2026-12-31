@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.4...v0.2.5) (2026-12-31)
+
+
+### What changes for you
+
+* **macOS 26.2 or later is required.** On 26.0 or 26.1, update macOS first: the bundled MLX is built for 26.2.
+* **The same seed can give a different video than in 0.2.4.** The model now receives the exact noise level of each step, where it was rounded. On the distilled renders that were compared, the result is closer to Lightricks' own code. In the one test made, a LoRA trained with the previous library version kept its style.
+* **Low RAM no longer changes the video.** With the same seed it gives the same result as a normal render, on LTX-2.3 and 2.5. One exception: on distilled LTX-2.5, the live preview, which low RAM turns off, still changes it.
+* **Retake and Extend use the dev model**, the one the app downloads for them. They were running on the distilled one by mistake.
+* **IC-LoRAs on LTX-2.5:** ten of those published by Lightricks. Accept their licence on Hugging Face first. Only Colorization and Layout-to-Render were tried with real weights. The app now lists only the IC-LoRAs made for the selected model, and asks before downloading one.
+* **Downloads show their real progress**, speed and time left, and a failed one can be started again. Completed files are kept, but an interrupted file starts again from zero.
+* **Deleting a model really frees its disk space.** Large files could stay in a store shared by all models.
+* **LoRAs on Macs with less than 48 GB** are no longer fused into the model, which could run out of memory with LTX-2.3 int8.
+* **Training:** the memory check no longer says "ok" when macOS stopped it, and the app warns when clips are too long for a Mac with 32 GB or less.
+* **Editor:** each clip keeps its own volume, rotated clips are no longer black, and the inspector fits in small windows.
+
+### Features
+
+* **ic-lora:** add the ltx-2.5 ic-loras published by lightricks ([#34](https://github.com/dgrauet/ltx-desktop-macos/issues/34)) ([f12ab3a](https://github.com/dgrauet/ltx-desktop-macos/commit/f12ab3a9c489fbd73a66f44f2da823bf7161d2d5))
+* **models:** show the real progress of downloads and free all their disk space ([#29](https://github.com/dgrauet/ltx-desktop-macos/issues/29)) ([564646b](https://github.com/dgrauet/ltx-desktop-macos/commit/564646b1646dfafeaf5aff71dfcf198c2d138ad4))
+
+
+### Bug Fixes
+
+* **app:** require macos 26.2, the version the bundled mlx is built for ([#32](https://github.com/dgrauet/ltx-desktop-macos/issues/32)) ([01cce50](https://github.com/dgrauet/ltx-desktop-macos/commit/01cce5023e33ea7fbc7930612079ba716bf2eea9))
+* avoid running out of memory with loras and check training memory correctly ([#30](https://github.com/dgrauet/ltx-desktop-macos/issues/30)) ([b75eb3b](https://github.com/dgrauet/ltx-desktop-macos/commit/b75eb3b2b0721c7baadf6d158fc50b562955659d))
+* **backend:** update packages with known vulnerabilities ([#27](https://github.com/dgrauet/ltx-desktop-macos/issues/27)) ([813bd70](https://github.com/dgrauet/ltx-desktop-macos/commit/813bd706bf1f5f9da71a0290bc4ec59226122746))
+* **deps:** update ltx-2-mlx to 0.19.3 for exact low-ram renders ([#37](https://github.com/dgrauet/ltx-desktop-macos/issues/37)) ([3ee2305](https://github.com/dgrauet/ltx-desktop-macos/commit/3ee2305b7f3a9751cf6d9d287ebebd2c3e669842))
+* **editor:** keep clip volumes, show rotated clips and fit small windows ([#31](https://github.com/dgrauet/ltx-desktop-macos/issues/31)) ([7d0d76b](https://github.com/dgrauet/ltx-desktop-macos/commit/7d0d76b47dd3576ac6692f41d177226f1631a8a3))
+* **generation:** run retake and extend on the dev transformer ([#33](https://github.com/dgrauet/ltx-desktop-macos/issues/33)) ([a8eaf39](https://github.com/dgrauet/ltx-desktop-macos/commit/a8eaf394c01ff4b84afdcd0e7eceb2372f695382))
+
 ## [0.2.4](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.3...v0.2.4) (2026-12-23)
 
 
