@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.5](https://github.com/dgrauet/ltx-desktop-macos/compare/v0.2.4...v0.2.5) (2026-12-31)
 
 
+### What changes for you
+
+* **macOS 26.2 or later is required.** On 26.0 or 26.1, update macOS first: the bundled MLX is built for 26.2.
+* **The same seed can give a different video than in 0.2.4.** The model now receives the exact noise level of each step, where it was rounded. On the distilled renders that were compared, the result is closer to Lightricks' own code. In the one test made, a LoRA trained with the previous library version kept its style.
+* **Low RAM no longer changes the video.** With the same seed it gives the same result as a normal render, on LTX-2.3 and 2.5. One exception: on distilled LTX-2.5, the live preview, which low RAM turns off, still changes it.
+* **Retake and Extend use the dev model**, the one the app downloads for them. They were running on the distilled one by mistake.
+* **IC-LoRAs on LTX-2.5:** ten of those published by Lightricks. Accept their licence on Hugging Face first. Only Colorization and Layout-to-Render were tried with real weights. The app now lists only the IC-LoRAs made for the selected model, and asks before downloading one.
+* **Downloads show their real progress**, speed and time left, and a failed one can be started again. Completed files are kept, but an interrupted file starts again from zero.
+* **Deleting a model really frees its disk space.** Large files could stay in a store shared by all models.
+* **LoRAs on Macs with less than 48 GB** are no longer fused into the model, which could run out of memory with LTX-2.3 int8.
+* **Training:** the memory check no longer says "ok" when macOS stopped it, and the app warns when clips are too long for a Mac with 32 GB or less.
+* **Editor:** each clip keeps its own volume, rotated clips are no longer black, and the inspector fits in small windows.
+
 ### Features
 
 * **ic-lora:** add the ltx-2.5 ic-loras published by lightricks ([#34](https://github.com/dgrauet/ltx-desktop-macos/issues/34)) ([f12ab3a](https://github.com/dgrauet/ltx-desktop-macos/commit/f12ab3a9c489fbd73a66f44f2da823bf7161d2d5))
